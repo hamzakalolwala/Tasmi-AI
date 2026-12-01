@@ -98,7 +98,10 @@ fine-tuning on hadr recordings is the real fix (he has them on Drive, not yet sh
 ayah+): the tracker's "moved past" also counts a 4+ word run up to 40 words on, twice at the same place. In sync: the
 "heard" line shows the model's text, "being heard" only words the window matched from pos, and the Google rescue
 confirms only the stuck word once the model heard past it (the last word: up to the one before) — never ahead.
-Logs give "Google heard: …" for every Google overrule.
+Logs give "Google heard: …" for every Google overrule. GOOGLE CAN'T OVERRULE A WRONG WORD: Hamza's 5 deliberate test
+mistakes were all caught by the model and all overruled by Google (it knows the Quran and writes the real ayah). Now
+Google may only confirm a word the model didn't hear at all (stop kind 'ms', or the stuck-word rescue, and only for a
+word no window heard wrong — `qt.votes(wi).bad === 0`); 'wr' and 'mk' stops always stand.
 `speakable()` turns the Uthmani word into plain Arabic (letters + 8 harakat only) — the phone's voice spelled Quran-only
 marks out by name ("ميم ضم صاد فتح…").
 

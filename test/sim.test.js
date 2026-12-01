@@ -462,7 +462,8 @@ test('Quran model listens: a real wrong word → stop on it, showing what was he
   assert.match(r.card, /السماوات/);
   await p.close();
 });
-test('Quran model listens: it mishears a word, but Google heard it right → no stop', async () => {
+test("Quran model listens: the model hears a wrong word; Google writes the real ayah — Google can't overrule it, stop", async () => {
+  // Hamza's test mistakes were all overruled by Google this way: it knows the Quran and writes the ayah as it should be
   const p = await openNative({ unit: 'page', page: 3 });
   const r = await p.evaluate(async () => {
     delete window.__spoken;
@@ -471,19 +472,18 @@ test('Quran model listens: it mishears a word, but Google heard it right → no 
     const heard = words.map((w, i) => i === 40 ? ['السماوات'] : w);
     for (let i = 3; i <= words.length + 3 && !__native.spoken.length; i += 3) {
       const upto = Math.min(i, words.length), from = Math.max(0, upto - 14);
-      nativeEvent({ type: 'partial', text: words.slice(Math.max(0, upto - 10), upto).flat().join(' ') });   // Google: right
+      nativeEvent({ type: 'partial', text: words.slice(Math.max(0, upto - 10), upto).flat().join(' ') });   // Google: the real ayah
       await wait(20);
       nativeEvent({ type: 'window', text: heard.slice(from, upto).flat().join(' '), ms: 400, full: from > 0 });
       await wait(60);
     }
     await wait(300);
-    return { spoken: __native.spoken.length, pos: __app.pos, n: __app.passage.length, log: (window.__log || []).map(e => e.result).join(' | ') };
+    return { spoken: __native.spoken.length, stop: __app.stop && __app.stop.i };
   });
-  assert.strictEqual(r.spoken, 0, r.log);
-  assert.strictEqual(r.pos, r.n);
-  assert.match(r.log, /Google heard it right/);
+  assert.deepStrictEqual(r, { spoken: 1, stop: 40 });
   await p.close();
 });
+
 test('Quran model listens: switched off → windows ignored, Google follows as before', async () => {
   const p = await openNative({ unit: 'range', surah: 112, from: 1, to: 4 });
   const r = await p.evaluate(async () => {

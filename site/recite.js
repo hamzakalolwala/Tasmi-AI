@@ -327,6 +327,8 @@
       reset() { good = {}; bad = {}; passedCount = 0; },
       /** the reciter is past this word (accepted, or corrected) */
       accept(wi) { good[wi] = 99; bad[wi] = 0; },
+      /** what the windows said about this word so far */
+      votes(wi) { return { good: good[wi] || 0, bad: bad[wi] || 0 }; },
       /** forget the votes from here on (after a correction: the reciter says it again) */
       forget(from) { for (const k of Object.keys(good)) if (+k >= from) delete good[k]; for (const k of Object.keys(bad)) if (+k >= from) delete bad[k]; passedCount = 0; },
       feed(pos, H, cutStart) {

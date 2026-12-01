@@ -432,7 +432,8 @@
     const last = pos === passage.length - 1, pastIt = r.frontier > pos || (last && Math.max(...fronts) >= pos - 1);
     if ((stuck >= 2 || (last && stuck >= 1)) && pastIt) {
       const google = (googleDone + ' ' + googleNow).trim();
-      for (let n = 0; n < 2 && pos < passage.length && (pos < r.frontier || pos === passage.length - 1) && Recite.confirm(T, pos, google).said === 'said'; n++) {
+      // (never for a word any window heard wrong: Google would just write the real ayah over the reciter's mistake)
+      for (let n = 0; n < 2 && pos < passage.length && (pos < r.frontier || pos === passage.length - 1) && qt.votes(pos).bad === 0 && Recite.confirm(T, pos, google).said === 'said'; n++) {
         qt.accept(pos); mark(pos, 'ok');
         addLog({ heard: ev.text, note: 'Google heard: ' + google.split(/\s+/).slice(-12).join(' '), result: `Quran model unsure of ${wordName(pos)} — Google heard it right, moving on` });
         pos++; stuck = 0;
@@ -448,9 +449,10 @@
   }
   window.__tasmiWindow = window_;
   function quranStop(st, modelText) {
-    // the second ear: did Google hear this word said right? (what Google heard in the last phrases) — not for a
-    // makharij slip: Google writes dictionary words, it can't hear how a letter was said
-    const g = st.kind === 'mk' ? { said: 'unknown' } : Recite.confirm(T, st.wi, (googleDone + ' ' + googleNow).trim());
+    // Google may only say "it was there" for a word the model did not hear at all (a skip: the model may have missed a
+    // quiet word). It never overrules a word the model heard wrong, or a makharij slip: Google knows the Quran and
+    // writes the real ayah even when the reciter said it wrong (Hamza's test mistakes were all overruled that way).
+    const g = st.kind !== 'ms' ? { said: 'unknown' } : Recite.confirm(T, st.wi, (googleDone + ' ' + googleNow).trim());
     if (g.said === 'said') {
       qt.accept(st.wi); mark(st.wi, 'ok'); pos = Math.max(pos, st.wi + 1);
       addLog({ heard: modelText, note: 'Google heard: ' + (googleDone + ' ' + googleNow).trim().split(/\s+/).slice(-12).join(' '), result: `Quran model: ${st.kind === 'ms' ? 'skipped' : 'wrong'} ${wordName(st.wi)}${st.heard ? ' (heard ' + st.heard + ')' : ''} — Google heard it right, not stopped` });
