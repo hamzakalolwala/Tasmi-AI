@@ -340,13 +340,17 @@
         for (const [k, st] of Object.entries(res.status)) {
           const wi = +k; if (wi < pos || !contiguous || wi > pos + 15) continue;
           if (st === 'ok') good[wi] = (good[wi] || 0) + 1;
-          else if (okAfter(wi) && (wi > pos || res.overlap)) { bad[wi] = (bad[wi] || 0) + 1; if (res.heard[wi]) heardAs[wi] = res.heard[wi]; kindAs[wi] = st; }
+          else if (okAfter(wi) && (wi > pos || res.overlap)) {
+            // clear evidence — 3+ right words heard after it in this window — counts twice: stop now, not a window later
+            const after = Object.entries(res.status).filter(([x, s2]) => +x > wi && s2 === 'ok').length;
+            bad[wi] = (bad[wi] || 0) + (after >= 3 ? 2 : 1); if (res.heard[wi]) heardAs[wi] = res.heard[wi]; kindAs[wi] = st;
+          }
         }
         const okRun = Object.entries(res.status).filter(([x, st]) => +x >= res.firstWi && st === 'ok').length;
         // the windows resume after pos: just after it (≤6 words on, 3+ right), or — a big skip (an ayah or more) — further
         // on with 4+ right words; twice in a row at about the same place
         const resumes = res.firstWi > pos && ((res.firstWi - pos <= 6 && okRun >= 3) || (res.firstWi - pos <= 40 && okRun >= 4));
-        passedCount = resumes && (passedCount === 0 || Math.abs(res.firstWi - lastFirst) <= 4) ? passedCount + 1 : 0;
+        passedCount = resumes && (passedCount === 0 || Math.abs(res.firstWi - lastFirst) <= 4) ? passedCount + (okRun >= 5 ? 2 : 1) : 0;
         lastFirst = resumes ? res.firstWi : -1;
         while (pos < n) {
           const g = good[pos] || 0, b = bad[pos] || 0, passed = passedCount >= 2 && pos < res.firstWi;

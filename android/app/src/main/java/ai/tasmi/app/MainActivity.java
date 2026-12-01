@@ -41,23 +41,30 @@ public class MainActivity extends Activity {
 
     private void scheduleLive() { ui.removeCallbacks(liveTick); ui.postDelayed(liveTick, 1000); }
 
-    /** every 1 s while listening: what the Quran model hears in the last 8 s (skipped while it is still busy) */
+    private long liveStartedAt;
+
+    /** what the Quran model hears in the last 8 s — back to back: the next one starts as soon as this one is done (at most
+     *  once a second). On a phone one takes ~1–1.6 s; waiting for a fixed tick lost up to a second each time. */
     private void liveWindow() {
+        ui.removeCallbacks(liveTick);
         if (!live || !listener.listening()) return;
         float[] audio = verifier.ready() ? listener.recentAudio(8000) : null;
-        if (audio != null && audio.length > Mic.RATE / 2) {
-            final boolean full = audio.length >= Mic.RATE * 8 * 98 / 100;   // the window is cut at its start
-            verifier.transcribe(audio, (text, took, error) -> {
-                try {
-                    JSONObject o = new JSONObject();
-                    o.put("type", "window"); o.put("text", text); o.put("ms", took); o.put("full", full);
-                    o.put("sec", audio.length / (double) Mic.RATE);
-                    if (error != null) o.put("error", error);
-                    sendJson(o);
-                } catch (Exception ignored) { }
-            });
-        }
-        ui.postDelayed(liveTick, 1000);
+        if (audio == null || audio.length <= Mic.RATE / 2) { ui.postDelayed(liveTick, 250); return; }   // busy or no audio yet
+        liveStartedAt = android.os.SystemClock.elapsedRealtime();
+        final boolean full = audio.length >= Mic.RATE * 8 * 98 / 100;   // the window is cut at its start
+        boolean asked = verifier.transcribe(audio, (text, took, error) -> {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("type", "window"); o.put("text", text); o.put("ms", took); o.put("full", full);
+                o.put("sec", audio.length / (double) Mic.RATE);
+                if (error != null) o.put("error", error);
+                sendJson(o);
+            } catch (Exception ignored) { }
+            // the next window: right away, but not sooner than 1 s after this one started
+            long wait = Math.max(30, 1000 - (android.os.SystemClock.elapsedRealtime() - liveStartedAt));
+            ui.postDelayed(liveTick, wait);
+        });
+        if (!asked) ui.postDelayed(liveTick, 250);
     }
     private TextToSpeech tts;
     private boolean ttsReady, ttsArabic, resumed, startWhenResumed, micRefused;

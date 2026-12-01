@@ -76,7 +76,7 @@ Quran model second opinion (android/model/README.md): before stopping, app.js `s
 the last 10 s; `Recite.confirm` → 'said' = no stop (`verdicts`, `decide(..., {vetoed})`), 'not'/'unknown'/slower than
 3 s = stop. STREAM mode only. Model files built in CI by android/model/build_model.py (not in git).
 
-Quran model as the MAIN listener (app, "Quran model listens", on by default): every 1 s MainActivity.liveWindow
+Quran model as the MAIN listener (app, "Quran model listens", on by default): back to back (≥1 s apart) MainActivity.liveWindow
 transcribes the last 8 s (Mic ring) → "window" events → app.js `window_` → `Recite.tracker` (track() aligns each
 window to the passage around pos, reading from its end; votes across windows: right / wrong-or-missing; edge words
 count only when they match). A stop is first checked against Google's recent words (`googleDone/googleNow`,
@@ -102,6 +102,10 @@ Logs give "Google heard: …" for every Google overrule. GOOGLE CAN'T OVERRULE A
 mistakes were all caught by the model and all overruled by Google (it knows the Quran and writes the real ayah). Now
 Google may only confirm a word the model didn't hear at all (stop kind 'ms', or the stuck-word rescue, and only for a
 word no window heard wrong — `qt.votes(wi).bad === 0`); 'wr' and 'mk' stops always stand.
+Latency (Hamza: a mistake was stopped ~5–7 s late): on his phone a window takes 1.2–1.6 s and the fixed 1 s tick lost
+the next one → windows were 2–3 s apart; now back to back. Simulated 8 s windows every 1 s: wrong word stopped
+1.7–2.2 s after it (median), 0 false stops; 5 s windows were worse (false stops, misses) — keep 8 s. A wrong/missing
+word with 3+ right words after it in one window counts as 2 votes (no wait for a second window).
 `speakable()` turns the Uthmani word into plain Arabic (letters + 8 harakat only) — the phone's voice spelled Quran-only
 marks out by name ("ميم ضم صاد فتح…").
 
