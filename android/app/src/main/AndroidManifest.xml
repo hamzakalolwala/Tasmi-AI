@@ -16,7 +16,8 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.Tasmi"
         android:allowBackup="true"
-        android:supportsRtl="true">
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true">   <!-- the Mac server on the home Wi-Fi is plain http -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

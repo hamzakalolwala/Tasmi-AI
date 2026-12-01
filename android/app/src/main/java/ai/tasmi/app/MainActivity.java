@@ -42,12 +42,82 @@ public class MainActivity extends Activity {
     private void scheduleLive() { ui.removeCallbacks(liveTick); ui.postDelayed(liveTick, 1000); }
 
     private long liveStartedAt;
+    // the Mac (or any computer) running server/tasmi_server.py: bigger model, its own GPU
+    private volatile String serverUrl = "", serverToken = "";
+    private volatile long serverDownUntil;
+    private final java.util.concurrent.ExecutorService net = java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "tasmi-server"));
+    private final java.util.concurrent.atomic.AtomicBoolean netBusy = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** POST the audio to the server; null when it can't be reached (then the phone's own model is used) */
+    private JSONObject askServer(float[] audio) {
+        java.net.HttpURLConnection c = null;
+        try {
+            byte[] pcm = new byte[audio.length * 2];
+            for (int i = 0; i < audio.length; i++) {
+                int v = Math.max(-32768, Math.min(32767, Math.round(audio[i] * 32767f)));
+                pcm[2 * i] = (byte) v; pcm[2 * i + 1] = (byte) (v >> 8);
+            }
+            c = (java.net.HttpURLConnection) new java.net.URL(serverUrl.replaceAll("/+$", "") + "/transcribe").openConnection();
+            c.setConnectTimeout(1500); c.setReadTimeout(4000);
+            c.setRequestMethod("POST"); c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/octet-stream");
+            c.setRequestProperty("X-Tasmi-Token", serverToken);
+            c.setFixedLengthStreamingMode(pcm.length);
+            try (java.io.OutputStream o = c.getOutputStream()) { o.write(pcm); }
+            int code = c.getResponseCode();
+            java.io.InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
+            String body = new String(readAll(in), java.nio.charset.StandardCharsets.UTF_8);
+            JSONObject r = new JSONObject(body);
+            if (code != 200) { r.put("error", "server: " + r.optString("error", "HTTP " + code)); }
+            return r;
+        } catch (Exception e) {
+            return null;
+        } finally { if (c != null) c.disconnect(); }
+    }
+
+    private static byte[] readAll(java.io.InputStream in) throws java.io.IOException {
+        if (in == null) return new byte[0];
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[4096];
+        for (int n; (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
+        return b.toByteArray();
+    }
 
     /** what the Quran model hears in the last 8 s — back to back: the next one starts as soon as this one is done (at most
      *  once a second). On a phone one takes ~1–1.6 s; waiting for a fixed tick lost up to a second each time. */
     private void liveWindow() {
         ui.removeCallbacks(liveTick);
         if (!live || !listener.listening()) return;
+        boolean useServer = !serverUrl.isEmpty() && android.os.SystemClock.elapsedRealtime() > serverDownUntil;
+        if (useServer) {
+            float[] audio = netBusy.get() ? null : listener.recentAudio(8000);
+            if (audio == null || audio.length <= Mic.RATE / 2) { ui.postDelayed(liveTick, 150); return; }
+            netBusy.set(true);
+            liveStartedAt = android.os.SystemClock.elapsedRealtime();
+            final boolean fullS = audio.length >= Mic.RATE * 8 * 98 / 100;
+            final long started = liveStartedAt;
+            net.execute(() -> {
+                JSONObject r = askServer(audio);
+                long took = android.os.SystemClock.elapsedRealtime() - started;
+                try {
+                    if (r == null || r.has("error")) {
+                        // can't reach it: the phone's own model for the next 15 s
+                        serverDownUntil = android.os.SystemClock.elapsedRealtime() + 15_000;
+                        JSONObject o = new JSONObject(); o.put("type", "server"); o.put("ok", false);
+                        o.put("error", r == null ? "no answer from " + serverUrl : r.optString("error")); sendJson(o);
+                    } else {
+                        JSONObject o = new JSONObject();
+                        o.put("type", "window"); o.put("text", r.optString("text")); o.put("ms", took); o.put("full", fullS);
+                        o.put("via", "server"); o.put("serverMs", r.optInt("ms")); o.put("model", r.optString("model"));
+                        o.put("sec", audio.length / (double) Mic.RATE);
+                        sendJson(o);
+                    }
+                } catch (Exception ignored) { }
+                netBusy.set(false);
+                long wait = Math.max(30, 1000 - (android.os.SystemClock.elapsedRealtime() - started));
+                ui.postDelayed(liveTick, wait);
+            });
+            return;
+        }
         float[] audio = verifier.ready() ? listener.recentAudio(8000) : null;
         if (audio == null || audio.length <= Mic.RATE / 2) { ui.postDelayed(liveTick, 250); return; }   // busy or no audio yet
         liveStartedAt = android.os.SystemClock.elapsedRealtime();
@@ -154,6 +224,31 @@ public class MainActivity extends Activity {
         /** the Quran model: can it check the last seconds now (model loaded, and the app is recording the mic itself) */
         /** the Quran model as the main listener: on = every 1 s it says what it heard in the last 8 s ("window" events) */
         @JavascriptInterface public void setLive(boolean on) { runOnUiThread(() -> { live = on; if (on) scheduleLive(); }); }
+        /** the Mac server: "" to use the phone's own model */
+        @JavascriptInterface public void setServer(String url, String token) {
+            serverUrl = url == null ? "" : url.trim(); serverToken = token == null ? "" : token.trim(); serverDownUntil = 0;
+        }
+        /** is the server there? answered with a "server" event */
+        @JavascriptInterface public void testServer() {
+            final String url = serverUrl;
+            net.execute(() -> {
+                JSONObject o = new JSONObject();
+                java.net.HttpURLConnection c = null;
+                try {
+                    o.put("type", "server");
+                    long t0 = android.os.SystemClock.elapsedRealtime();
+                    c = (java.net.HttpURLConnection) new java.net.URL(url.replaceAll("/+$", "") + "/health").openConnection();
+                    c.setConnectTimeout(2000); c.setReadTimeout(3000);
+                    JSONObject h = new JSONObject(new String(readAll(c.getInputStream()), java.nio.charset.StandardCharsets.UTF_8));
+                    o.put("ok", h.optBoolean("ok")); o.put("model", h.optString("model")); o.put("device", h.optString("device"));
+                    o.put("ms", android.os.SystemClock.elapsedRealtime() - t0); o.put("test", true);
+                    serverDownUntil = 0;
+                } catch (Exception e) {
+                    try { o.put("ok", false); o.put("error", "can't reach " + url + " (" + e.getClass().getSimpleName() + ")"); o.put("test", true); } catch (Exception ignored) { }
+                } finally { if (c != null) c.disconnect(); }
+                sendJson(o);
+            });
+        }
         @JavascriptInterface public boolean canVerify() { return verifier.ready() && listener.recentAudio(100) != null; }
         @JavascriptInterface public String modelState() { return verifier.state(); }
         /** what the Quran model heard in the last `ms` of audio: answered with a "verified" event carrying this id */

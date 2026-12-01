@@ -38,6 +38,9 @@ input.n{width:72px}
 .note.show{display:block}
 .appOnly{display:none}
 .native .appOnly{display:flex}
+.native details.appOnly{display:block}
+details.server{margin-top:10px;font-size:13px}
+details.server input{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:9px;width:100%}
 .model{margin-top:10px;font-size:12.5px;color:var(--mute);display:flex;align-items:center;gap:8px}
 .model .bar{flex:1;height:6px;background:#ece5d4;border-radius:4px;overflow:hidden}
 .model .bar i{display:block;height:100%;width:0;background:var(--green);transition:width .2s}
@@ -122,6 +125,14 @@ details.dbg summary{cursor:pointer;color:var(--ink)}
       <label class="appOnly"><input type="checkbox" id="quranOn" checked>Quran model listens</label>
       <label class="appOnly"><input type="checkbox" id="makharijOn" checked>Makharij (letters)</label>
     </div>
+    <details class="appOnly server" id="serverBox"><summary>Mac server <span id="serverState"></span></summary>
+      <div class="row" style="margin-top:6px">
+        <label style="flex:1">Address<input id="serverUrl" placeholder="http://192.168.1.20:8765" inputmode="url" autocomplete="off"></label>
+        <label>Token<input id="serverToken" class="n" style="width:110px" autocomplete="off"></label>
+        <button class="btn sm" id="serverTest">Test</button>
+      </div>
+      <div class="sub" style="text-align:left;margin-top:4px">Leave empty to use the phone's own model. Start the server on the Mac: see server/README.md.</div>
+    </details>
     <div class="note" id="note"></div>
   </div>
 
@@ -177,9 +188,9 @@ details.dbg summary{cursor:pointer;color:var(--ink)}
   </div>
 </div></dialog>
 
-<script src="native.js?v=23"></script>
-<script src="recite.js?v=23"></script>
-<script>window.TASMI_V = "23";</script>
-<script src="app.js?v=23"></script>
+<script src="native.js?v=24"></script>
+<script src="recite.js?v=24"></script>
+<script>window.TASMI_V = "24";</script>
+<script src="app.js?v=24"></script>
 </body>
 </html>

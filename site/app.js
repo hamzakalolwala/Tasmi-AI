@@ -399,7 +399,9 @@
   const quranLive = () => Date.now() - lastWindowAt < 4500;
   function setLive() { try { if (window.TasmiNative && TasmiNative.setLive) TasmiNative.setLive(quranWanted() && wantListen); } catch (e) {} }
   function window_(ev) {
-    winLog.push({ t: new Date().toLocaleTimeString(), pos, text: ev.text, ms: ev.ms, full: ev.full, error: ev.error }); if (winLog.length > 120) winLog.shift();
+    winLog.push({ t: new Date().toLocaleTimeString(), pos, text: ev.text, ms: ev.ms, full: ev.full, error: ev.error, via: ev.via || 'phone', serverMs: ev.serverMs }); if (winLog.length > 120) winLog.shift();
+    const ears = ev.via === 'server' ? 'mac' : 'phone';
+    if (ears !== earsWere) { earsWere = ears; addLog({ heard: '', result: ears === 'mac' ? `listening with the Mac server: ${ev.model} (${ev.serverMs} ms on the Mac, ${ev.ms} ms round trip)` : `listening with the phone's own model` }); }
     if (muted || !wantListen || mode !== 'mic' || !quranWanted() || ev.error || pos >= passage.length) return;
     if (!qt) qt = Recite.tracker(T, passage.length, { makharij: $('makharijOn').checked });
     // basmala / isti'adha before the passage are not part of it (in al-Fatiha the basmala is ayah 1)
@@ -448,6 +450,18 @@
     render();
   }
   window.__tasmiWindow = window_;
+  // ---------- the Mac server (server/tasmi_server.py): a bigger model on a computer, the phone's own as fallback ----------
+  let earsWere = '';
+  function setServer() {
+    try { if (window.TasmiNative && TasmiNative.setServer) TasmiNative.setServer($('serverUrl').value.trim(), $('serverToken').value.trim()); } catch (e) {}
+  }
+  window.__tasmiServer = ev => {
+    if (ev.test) {
+      $('serverState').textContent = ev.ok ? `— ✓ ${ev.model.split('/').pop()} on ${ev.device} (${ev.ms} ms)` : '— ✗';
+      return toastNote(ev.ok ? `Mac server works: <b>${esc(ev.model)}</b> on ${esc(ev.device)}, answered in ${ev.ms} ms.` : esc(ev.error || 'No answer') + '. Check the address, that the server is running, and that the phone is on the same Wi-Fi.');
+    }
+    if (!ev.ok && earsWere !== 'phone') { earsWere = 'phone'; addLog({ heard: '', result: `Mac server not answering (${ev.error}) — the phone's own model for now` }); $('serverState').textContent = '— not answering'; }
+  };
   function quranStop(st, modelText) {
     // Google may only say "it was there" for a word the model did not hear at all (a skip: the model may have missed a
     // quiet word). It never overrules a word the model heard wrong, or a makharij slip: Google knows the Quran and
@@ -646,6 +660,13 @@
     note(mode === 'self' ? 'Recite from memory, then tap <b>Reveal next ayah</b> to check yourself. Tap a word you got wrong to mark it red.' : '');
     reset(); setMain(); status();
   });
+  ['serverUrl', 'serverToken'].forEach(id => {
+    const saved = lsGet('tasmi.' + id, ''); if (saved) $(id).value = saved;
+    $(id).addEventListener('change', () => { lsSet('tasmi.' + id, $(id).value.trim()); setServer(); });
+  });
+  $('serverTest').addEventListener('click', () => { setServer(); $('serverState').textContent = '— testing…'; try { TasmiNative.testServer(); } catch (e) {} });
+  if ($('serverUrl').value) $('serverBox').open = true;
+  setServer();
   ['hideT', 'voiceOn', 'quranOn', 'makharijOn'].forEach(id => {
     const saved = lsGet('emuhaffiz.' + id, null); if (saved !== null) $(id).checked = saved;
     $(id).addEventListener('change', () => { lsSet('emuhaffiz.' + id, $(id).checked); if (id === 'quranOn') { lastWindowAt = 0; setLive(); } if (id === 'makharijOn') qt = null; render(); });

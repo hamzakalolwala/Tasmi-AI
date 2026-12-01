@@ -214,6 +214,7 @@ const NATIVE = () => {
     stopSpeaking() {}, hasArabicVoice() { return true; }, copy() { return true; }, ttsReady() { return true; },
     // the Quran model: n.model() is what it hears in the last seconds (unset = no model on this phone)
     setLive(on) { n.live = on; },
+    setServer(url, token) { n.server = [url, token]; }, testServer() { n.tested = (n.tested || 0) + 1; },
     canVerify() { return !!n.model; }, modelState() { return n.model ? 'ready' : 'missing'; },
     verify(id) { n.asked = (n.asked || 0) + 1; if (n.model) setTimeout(() => ev({ type: 'verified', id, text: n.model(), ms: 300 }), n.modelDelay || 300); return !!n.model; },
   };
@@ -627,5 +628,32 @@ test('in sync: nothing is marked or highlighted ahead of what the Quran model he
   });
   assert.ok(r.pos <= 12, 'pos ' + r.pos);
   assert.strictEqual(r.ahead, 0, 'words after the 12th lit up');
+  await p.close();
+});
+
+test('Mac server: address and token reach the app; its windows are followed; the log says which ears; unreachable → noted', async () => {
+  const p = await openNative({ unit: 'range', surah: 112, from: 1, to: 4 });
+  const r = await p.evaluate(async () => {
+    const u = document.getElementById('serverUrl'), t = document.getElementById('serverToken');
+    u.value = 'http://192.168.1.20:8765'; u.dispatchEvent(new Event('change'));
+    t.value = 'ab12cd34'; t.dispatchEvent(new Event('change'));
+    document.getElementById('serverTest').click();
+    nativeEvent({ type: 'server', test: true, ok: true, model: 'naazimsnh02/whisper-large-v3-turbo-ar-quran', device: 'mps', ms: 40 });
+    const words = phrasesOf(0, __app.passage.length).flat();
+    for (let i = 2; i <= words.length + 2; i += 2) {
+      nativeEvent({ type: 'window', text: words.slice(0, Math.min(i, words.length)).join(' '), ms: 420, serverMs: 310, via: 'server', model: 'naazimsnh02/whisper-large-v3-turbo-ar-quran', full: false });
+      await new Promise(r => setTimeout(r, 40));
+    }
+    nativeEvent({ type: 'server', ok: false, error: 'no answer from http://192.168.1.20:8765' });
+    await new Promise(r => setTimeout(r, 200));
+    return { server: __native.server, tested: __native.tested, pos: __app.pos, n: __app.passage.length, state: document.getElementById('serverState').textContent,
+      saved: localStorage.getItem('tasmi.serverUrl'), log: (window.__log || []).map(e => e.result).join(' | ') };
+  });
+  assert.deepStrictEqual(r.server, ['http://192.168.1.20:8765', 'ab12cd34']);
+  assert.strictEqual(r.tested, 1);
+  assert.strictEqual(r.pos, r.n);
+  assert.match(r.log, /listening with the Mac server: naazimsnh02/);
+  assert.match(r.log, /not answering/);
+  assert.match(r.saved, /192\.168\.1\.20/);
   await p.close();
 });
