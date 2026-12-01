@@ -401,7 +401,7 @@
     winLog.push({ t: new Date().toLocaleTimeString(), pos, text: ev.text, ms: ev.ms, full: ev.full, error: ev.error }); if (winLog.length > 120) winLog.shift();
     if (muted || !wantListen || mode !== 'mic' || !quranWanted() || ev.error || pos >= passage.length) return;
     lastWindowAt = Date.now();
-    if (!qt) qt = Recite.tracker(T, passage.length);
+    if (!qt) qt = Recite.tracker(T, passage.length, { makharij: $('makharijOn').checked });
     // basmala / isti'adha before the passage are not part of it (in al-Fatiha the basmala is ayah 1)
     let fatiha = false;
     for (let i = Math.max(0, pos - 8); i <= Math.min(pos, passage.length - 1); i++) { const x = S[passage[i][0]]; if (x.sn === 1 && x.an <= 2) fatiha = true; }
@@ -428,8 +428,9 @@
   }
   window.__tasmiWindow = window_;
   function quranStop(st, modelText) {
-    // the second ear: did Google hear this word said right? (what Google heard in the last phrases)
-    const g = Recite.confirm(T, st.wi, (googleDone + ' ' + googleNow).trim());
+    // the second ear: did Google hear this word said right? (what Google heard in the last phrases) — not for a
+    // makharij slip: Google writes dictionary words, it can't hear how a letter was said
+    const g = st.kind === 'mk' ? { said: 'unknown' } : Recite.confirm(T, st.wi, (googleDone + ' ' + googleNow).trim());
     if (g.said === 'said') {
       qt.accept(st.wi); mark(st.wi, 'ok'); pos = Math.max(pos, st.wi + 1);
       addLog({ heard: modelText, result: `Quran model: ${st.kind === 'ms' ? 'skipped' : 'wrong'} ${wordName(st.wi)}${st.heard ? ' (heard ' + st.heard + ')' : ''} — Google heard it right, not stopped` });
@@ -450,14 +451,15 @@
     googleDone = googleNow = ''; if (qt) qt.forget(d.stop);
     for (let i = pos; i < d.stop; i++) mark(i, 'ok');
     mark(d.stop, d.kind === 'ms' ? 'ms' : 'wr', d.heard);
+    if (d.kind === 'mk') W[d.stop].mk = true;
     pos = d.stop; heardFinal = ''; interim = ''; live = null; dropN = 0;
-    addLog({ heard: text, at: `${res.a + 1}–${res.frontier + 1}`, result: (d.kind === 'ms' ? 'skipped ' : 'wrong ') + wordName(d.stop) + (d.heard ? ` (heard ${d.heard})` : '') });
+    addLog({ heard: text, at: `${res.a + 1}–${res.frontier + 1}`, result: (d.kind === 'ms' ? 'skipped ' : d.kind === 'mk' ? 'makharij ' : 'wrong ') + wordName(d.stop) + (d.heard ? ` (heard ${d.heard})` : '') });
     stop = { i: d.stop, kind: d.kind, heard: d.heard };
     $('stopCard').className = 'show';
     document.body.classList.add('stopped');
-    $('scTitle').textContent = (d.kind === 'ms' ? 'You skipped' : 'Mistake') + ' · ayah ' + refOf(d.stop);
+    $('scTitle').textContent = (d.kind === 'ms' ? 'You skipped' : d.kind === 'mk' ? 'Makharij' : 'Mistake') + ' · ayah ' + refOf(d.stop);
     $('scWord').textContent = wordName(d.stop);
-    $('scWhy').textContent = d.kind === 'ms' ? 'This word was left out.' : d.heard ? 'You said: ' + d.heard : '';
+    $('scWhy').textContent = d.kind === 'ms' ? 'This word was left out.' : d.kind === 'mk' ? `Heard as: ${d.heard} — the word is right, mind the letters` : d.heard ? 'You said: ' + d.heard : '';
     $('scRight').style.display = d.kind === 'ms' ? 'none' : '';
     render();
     requestAnimationFrame(() => { const sp = spans[d.stop]; if (sp) window.scrollBy({ top: sp.getBoundingClientRect().top - 120, behavior: 'smooth' }); });
@@ -568,7 +570,7 @@
     W.forEach((w, i) => {
       if (!w.everWrong) return;
       const a = refOf(i); if (!byAyah.has(a)) byAyah.set(a, []);
-      byAyah.get(a).push(`<span class="qw">${esc(wordName(i))}</span> — ${w.st === 'fixed' ? 'fixed after correction' : w.st === 'ms' ? 'skipped' : 'mistake'}${w.heard ? ' (said ' + esc(w.heard) + ')' : ''}`);
+      byAyah.get(a).push(`<span class="qw">${esc(wordName(i))}</span> — ${w.mk ? 'makharij (letters)' + (w.st === 'fixed' ? ', fixed' : '') : w.st === 'fixed' ? 'fixed after correction' : w.st === 'ms' ? 'skipped' : 'mistake'}${w.heard ? ' (said ' + esc(w.heard) + ')' : ''}`);
     });
     $('sRev').innerHTML = byAyah.size ? '<b>Revise:</b><ul>' + [...byAyah].map(([a, l]) => `<li>Ayah ${a}<ul>${l.map(x => `<li>${x}</li>`).join('')}</ul></li>`).join('') + '</ul>' : '<b>MashaAllah — no mistakes.</b>';
     const hist = lsGet('emuhaffiz.hist', []);
@@ -621,9 +623,9 @@
     note(mode === 'self' ? 'Recite from memory, then tap <b>Reveal next ayah</b> to check yourself. Tap a word you got wrong to mark it red.' : '');
     reset(); setMain(); status();
   });
-  ['hideT', 'voiceOn', 'quranOn'].forEach(id => {
+  ['hideT', 'voiceOn', 'quranOn', 'makharijOn'].forEach(id => {
     const saved = lsGet('emuhaffiz.' + id, null); if (saved !== null) $(id).checked = saved;
-    $(id).addEventListener('change', () => { lsSet('emuhaffiz.' + id, $(id).checked); if (id === 'quranOn') { lastWindowAt = 0; setLive(); } render(); });
+    $(id).addEventListener('change', () => { lsSet('emuhaffiz.' + id, $(id).checked); if (id === 'quranOn') { lastWindowAt = 0; setLive(); } if (id === 'makharijOn') qt = null; render(); });
   });
   $('surah').addEventListener('change', () => { $('from').value = 1; $('ayah').value = 1; $('to').value = SURAHS[+$('surah').value - 1][3]; build(); });
   ['unit', 'page', 'para', 'ruba', 'nisf', 'ayah', 'from', 'to'].forEach(id => $(id).addEventListener('change', build));

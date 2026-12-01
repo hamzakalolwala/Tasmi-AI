@@ -210,3 +210,11 @@ test('sound-alike letters: والسابعين is والصابئين (how the mod
   assert.strictEqual(S('الكافرين', 'الكاذبين'), false);
   assert.strictEqual(S('قل', 'كل'), false);
 });
+test('makharij: a word matched only by sound-alike letters is its own kind of slip (when asked for)', () => {
+  const P = passageOf(2, 62, 62), at = P.passage.findIndex(([ai, k]) => [].concat(P.S[ai].i[k]).join('').includes('الصابئين'));
+  const H = P.passage.map(([ai, k], i) => i === at ? 'والسابعين' : [].concat(P.S[ai].i[k]).join(' ')).join(' ');
+  assert.strictEqual(R.track(P.T, 0, H, false, { makharij: true }).status[at], 'mk');
+  assert.strictEqual(R.track(P.T, 0, H, false).status[at], 'ok');
+  assert.strictEqual(R.sameSound(R.norm('والسابعين'), R.norm('والصابئين')), true);
+  assert.strictEqual(R.sameSpelling(R.norm('والسابعين'), R.norm('والصابئين')), false);
+});

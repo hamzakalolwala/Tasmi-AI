@@ -37,6 +37,20 @@
    *  ث/س, ذ/ز, ح/ه), and hamza / ع / long vowels inside the word are dropped (الصابئين heard as السابعين) */
   const SOUND_MAP = { 'ص': 'س', 'ث': 'س', 'ض': 'د', 'ظ': 'د', 'ط': 'ت', 'ذ': 'ز', 'ح': 'ه' };
   const sound = w => w[0] + w.slice(1).replace(/[صثضظطذح]/g, c => SOUND_MAP[c]).replace(/[اءعيى]/g, '').replace(/(.)\1+/g, '$1');
+  /** the same word said with sound-alike letters (والسابعين for والصابئين) — for the Quran model this is a makharij
+   *  slip; for Google (which writes dictionary words) just a spelling difference. Words of 6+ letters, exactly. */
+  function sameSound(h, e) {
+    if (!h || !e || Math.max(h.length, e.length) < 6) return false;
+    const hs = sound(h); return hs.length >= 4 && hs === sound(e);
+  }
+  /** the same word by spelling alone (no sound-alike letters) */
+  function sameSpelling(h, e) {
+    if (!h || !e) return false;
+    if (h === e) return true;
+    const L = Math.max(h.length, e.length);
+    if (L <= 2) return same(h, e);
+    return lev(h, e) <= (L >= 10 ? 2 : 1);
+  }
   function same0(h, e) {
     if (!h || !e) return false;
     if (h === e) return true;
@@ -45,8 +59,7 @@
     // hamza, ة/ه and long alef are already normalised away, so a real difference is a different word:
     // allow one slipped letter (two only in very long words) — يعلمون for يعملون is a mistake
     if (lev(h, e) <= (L >= 10 ? 2 : 1)) return true;
-    // a longer word recited right but heard with sound-alike letters (والصابئين as والسابعين): exactly the same sounds
-    return L >= 6 && sound(h) === sound(e) && sound(h).length >= 4;
+    return sameSound(h, e);
   }
   const DIG = { 1: 'واحد', 2: 'اثنين', 3: 'ثلاثة', 4: 'أربعة', 5: 'خمسة', 6: 'ستة', 7: 'سبعة', 8: 'ثمانية', 9: 'تسعة', 10: 'عشرة', 30: 'ثلاثين', 40: 'أربعين', 50: 'خمسين', 60: 'ستين', 70: 'سبعين', 100: 'مائة', 200: 'مائتين', 1000: 'ألف', 2000: 'ألفين' };
   const FILLER = /^(آ+|ا{2,}|ام{3,}|م{3,}|ء+|[آا]ه+)$/;   // on the raw word: آآ اممم ممم اه — not مم (86:5) or امم (أمم)
@@ -265,7 +278,8 @@
   /** Line one window of heard words up against the passage around pos (local alignment ending with the last words
    *  heard) and judge passage words from pos on. The first word (if the window was cut there) and the last word (maybe
    *  still being said) count when they match, never as wrong. → {status: {wi: ok|wr|ms}, frontier, firstWi, overlap} */
-  function track(T, pos, Hraw, cutStart) {
+  function track(T, pos, Hraw, cutStart, opts) {
+    const mk = !!(opts && opts.makharij);
     const Hr = (Array.isArray(Hraw) ? Hraw : prep(Hraw)).filter(w => norm(w)), H = Hr.map(norm);
     const lo = T.findIndex(t => t.wi >= pos - 20), hiT = T.findIndex(t => t.wi > pos + 40);
     const E = T.slice(Math.max(0, lo), hiT < 0 ? T.length : hiT);
@@ -287,7 +301,10 @@
     const tok = {}, heard = {}; let i = bi, j = bj, firstWi = Infinity, lastWi = -1;
     while (i > 0 && j > 0 && bk[i * Wd + j]) {
       const b = bk[i * Wd + j], wi = E[j - 1].wi, edge = i === N || (cutStart && i === 1);
-      if (b === 1) { tok[j - 1] = 'ok'; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i--; j--; }
+      if (b === 1 && mk && !E[j - 1].free && !sameSpelling(H[i - 1], E[j - 1].k) && sameSound(H[i - 1], E[j - 1].k) && !edge) {
+        tok[j - 1] = 'mk'; heard[wi] = Hr[i - 1]; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i--; j--;   // makharij
+      }
+      else if (b === 1) { tok[j - 1] = 'ok'; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i--; j--; }
       else if (b === 4 && edge) { i--; j--; }
       else if (b === 4) { tok[j - 1] = 'wr'; heard[wi] = Hr[i - 1]; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i--; j--; }
       else if (b === 5) { tok[j - 1] = 'ok'; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i -= 2; j--; }
@@ -304,8 +321,8 @@
    *  2 windows say so and none says right; a word the windows have moved past (they resume ≤6 words on with 3+ right
    *  words, twice) is decided on its votes, a tie going to the reciter. Only windows continuing from pos vote.
    *  feed(pos, words, cutStart) → {pos: new pos, stop: {wi, kind} | null, frontier} */
-  function tracker(T, n) {
-    let good = {}, bad = {}, passedCount = 0; const heardAs = {};
+  function tracker(T, n, opts) {
+    let good = {}, bad = {}, passedCount = 0; const heardAs = {}, kindAs = {};
     return {
       reset() { good = {}; bad = {}; passedCount = 0; },
       /** the reciter is past this word (accepted, or corrected) */
@@ -313,14 +330,14 @@
       /** forget the votes from here on (after a correction: the reciter says it again) */
       forget(from) { for (const k of Object.keys(good)) if (+k >= from) delete good[k]; for (const k of Object.keys(bad)) if (+k >= from) delete bad[k]; passedCount = 0; },
       feed(pos, H, cutStart) {
-        const res = track(T, pos, H, cutStart);
+        const res = track(T, pos, H, cutStart, opts);
         if (!res) return { pos, stop: null, frontier: pos - 1 };
         const contiguous = res.firstWi <= pos + 6;
         const okAfter = wi => Object.entries(res.status).some(([x, s2]) => +x > wi && s2 === 'ok');
         for (const [k, st] of Object.entries(res.status)) {
           const wi = +k; if (wi < pos || !contiguous || wi > pos + 15) continue;
           if (st === 'ok') good[wi] = (good[wi] || 0) + 1;
-          else if (okAfter(wi) && (wi > pos || res.overlap)) { bad[wi] = (bad[wi] || 0) + 1; if (res.heard[wi]) heardAs[wi] = res.heard[wi]; }
+          else if (okAfter(wi) && (wi > pos || res.overlap)) { bad[wi] = (bad[wi] || 0) + 1; if (res.heard[wi]) heardAs[wi] = res.heard[wi]; kindAs[wi] = st; }
         }
         const okRun = Object.entries(res.status).filter(([x, st]) => +x >= res.firstWi && st === 'ok').length;
         passedCount = res.firstWi > pos && res.firstWi - pos <= 6 && okRun >= 3 ? passedCount + 1 : 0;
@@ -328,7 +345,7 @@
           const g = good[pos] || 0, b = bad[pos] || 0, passed = passedCount >= 2 && pos < res.firstWi;
           // a tie goes to the reciter once a window heard it right (one window may have mis-split the word)
           if (g > b || (g >= 1 && g >= b)) { pos++; continue; }
-          if (b >= 2 || (passed && b >= 1) || (passed && g === 0 && b === 0)) return { pos, stop: { wi: pos, kind: b ? (heardAs[pos] ? 'wr' : 'ms') : 'ms', heard: heardAs[pos] || '' }, frontier: res.frontier };
+          if (b >= 2 || (passed && b >= 1) || (passed && g === 0 && b === 0)) return { pos, stop: { wi: pos, kind: b ? (kindAs[pos] === 'mk' ? 'mk' : heardAs[pos] ? 'wr' : 'ms') : 'ms', heard: heardAs[pos] || '' }, frontier: res.frontier };
           break;
         }
         return { pos, stop: null, frontier: res.frontier };
@@ -336,6 +353,6 @@
     };
   }
 
-  const API = { norm, same, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
+  const API = { norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Recite = API;
 })(typeof self !== 'undefined' ? self : this);

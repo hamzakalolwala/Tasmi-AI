@@ -39,9 +39,9 @@ public class MainActivity extends Activity {
     private long liveStarted;
     private final Runnable liveTick = this::liveWindow;
 
-    private void scheduleLive() { ui.removeCallbacks(liveTick); ui.postDelayed(liveTick, 1500); }
+    private void scheduleLive() { ui.removeCallbacks(liveTick); ui.postDelayed(liveTick, 1000); }
 
-    /** every 1.5 s while listening: what the Quran model hears in the last 8 s (skipped while it is still busy) */
+    /** every 1 s while listening: what the Quran model hears in the last 8 s (skipped while it is still busy) */
     private void liveWindow() {
         if (!live || !listener.listening()) return;
         float[] audio = verifier.ready() ? listener.recentAudio(8000) : null;
@@ -57,7 +57,7 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) { }
             });
         }
-        ui.postDelayed(liveTick, 1500);
+        ui.postDelayed(liveTick, 1000);
     }
     private TextToSpeech tts;
     private boolean ttsReady, ttsArabic, resumed, startWhenResumed, micRefused;
@@ -145,7 +145,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean hasArabicVoice() { return ttsArabic; }
         @JavascriptInterface public boolean ttsReady() { return ttsReady; }
         /** the Quran model: can it check the last seconds now (model loaded, and the app is recording the mic itself) */
-        /** the Quran model as the main listener: on = every 1.5 s it says what it heard in the last 8 s ("window" events) */
+        /** the Quran model as the main listener: on = every 1 s it says what it heard in the last 8 s ("window" events) */
         @JavascriptInterface public void setLive(boolean on) { runOnUiThread(() -> { live = on; if (on) scheduleLive(); }); }
         @JavascriptInterface public boolean canVerify() { return verifier.ready() && listener.recentAudio(100) != null; }
         @JavascriptInterface public String modelState() { return verifier.state(); }

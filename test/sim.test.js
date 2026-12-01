@@ -543,3 +543,31 @@ test('the right word is spoken as plain Arabic: no Quran-only marks for the phon
   assert.deepStrictEqual(r.slice(2, 4), ['الرَّحْمَانِ', 'عَلَى']);
   await p.close();
 });
+
+test('Makharij: the model hears والصابئين said as والسابعين → a makharij stop Google can\'t overrule; switched off → no stop', async () => {
+  for (const on of [true, false]) {
+    const p = await openNative({ unit: 'range', surah: 2, from: 62, to: 62 });
+    const r = await p.evaluate(async on => {
+      delete window.__spoken;
+      if (!on) document.getElementById('makharijOn').click();
+      const words = phrasesOf(0, __app.passage.length).flat(), at = words.findIndex(w => w.includes('الصابئين'));
+      const heard = words.map((w, i) => i === at ? 'والسابعين' : w);
+      for (let i = 2; i <= words.length + 3 && !__native.spoken.length; i += 2) {
+        const upto = Math.min(i, words.length);
+        nativeEvent({ type: 'partial', text: words.slice(0, upto + 2).join(' ') });       // Google: the dictionary word
+        await new Promise(r => setTimeout(r, 15));
+        nativeEvent({ type: 'window', text: heard.slice(Math.max(0, upto - 10), upto).join(' '), ms: 900, full: upto > 10 });
+        await new Promise(r => setTimeout(r, 50));
+      }
+      await new Promise(r => setTimeout(r, 300));
+      return { at, spoken: __native.spoken.length, stop: __app.stop && __app.stop.i, title: document.getElementById('scTitle').textContent,
+        why: document.getElementById('scWhy').textContent, pos: __app.pos, n: __app.passage.length };
+    }, on);
+    if (on) {
+      assert.deepStrictEqual([r.spoken, r.stop], [1, r.at]);
+      assert.match(r.title, /Makharij/);
+      assert.match(r.why, /والسابعين/);
+    } else assert.deepStrictEqual([r.spoken, r.pos], [0, r.n]);
+    await p.close();
+  }
+});
