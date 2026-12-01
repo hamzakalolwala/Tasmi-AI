@@ -1,7 +1,9 @@
 # The Quran model (second opinion before a stop)
 
-Tarteel's open **whisper-tiny-ar-quran** (Apache-2.0, https://huggingface.co/tarteel-ai/whisper-tiny-ar-quran), run on
-the phone with ONNX Runtime. Google's recogniser still follows the recitation; when it thinks a word was wrong or
+Tarteel's open **whisper-base-ar-quran** (Apache-2.0, https://huggingface.co/tarteel-ai/whisper-base-ar-quran), run on
+the phone with ONNX Runtime. (Until v22 it was whisper-tiny-ar-quran; base was chosen for Hamza's Vivo V29e:
+in noisy audio 0 / 2 false stops on al-Mulk 1–12 where tiny had 3 / 7, same catch rate, ~1.7× slower per window;
+encoder 25.9 MB + decoders 79 + 75.9 MB int8.) Google's recogniser still follows the recitation; when it thinks a word was wrong or
 skipped, the page asks this model what it heard in the last 10 s of audio (`Verifier.java`, `QuranModel.java`) and
 `Recite.confirm()` lines its text up against the passage:
 - **said** — the model heard the word right: Google misheard, no stop;

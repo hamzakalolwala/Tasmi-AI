@@ -1,6 +1,6 @@
 """Build the Quran model files for the Android app (run by .github/workflows/android.yml, cached).
 
-Tarteel's open model tarteel-ai/whisper-tiny-ar-quran (Apache-2.0) → ONNX (Hugging Face Optimum) → int8 weights for
+Tarteel's open model tarteel-ai/whisper-base-ar-quran (Apache-2.0) → ONNX (Hugging Face Optimum) → int8 weights for
 the matrix layers only (the two small convolutions stay float: older ONNX Runtimes can't run int8 convolutions) →
 android/app/quran-assets/quran-model/{encoder_model,decoder_model,decoder_with_past_model}.int8.onnx + tokens.txt.
 
@@ -11,7 +11,7 @@ android/app/quran-assets/quran-model/{encoder_model,decoder_model,decoder_with_p
 import json, os, shutil, subprocess, sys, tempfile
 from onnxruntime.quantization import quantize_dynamic, QuantType
 
-MODEL = 'tarteel-ai/whisper-tiny-ar-quran'
+MODEL = 'tarteel-ai/whisper-base-ar-quran'   # base: in noise ~3x fewer false stops than tiny; ~1.7x slower
 here = os.path.dirname(os.path.abspath(__file__))
 out = os.path.join(here, '..', 'app', 'quran-assets', 'quran-model')
 os.makedirs(out, exist_ok=True)

@@ -72,7 +72,7 @@ confirms words while the phrase goes on (right, with 4 right words after them) a
 (minus 3 kept, the recogniser may rewrite them) are not looked at again — each check stays ~10 words.
 
 Quran model second opinion (android/model/README.md): before stopping, app.js `stopOrVerify` asks
-`TasmiNative.verify` (Tarteel's whisper-tiny-ar-quran, int8 ONNX, `QuranModel.java`/`Verifier.java`) what it heard in
+`TasmiNative.verify` (Tarteel's whisper-base-ar-quran since v23 — was tiny; int8 ONNX, `QuranModel.java`/`Verifier.java`) what it heard in
 the last 10 s; `Recite.confirm` → 'said' = no stop (`verdicts`, `decide(..., {vetoed})`), 'not'/'unknown'/slower than
 3 s = stop. STREAM mode only. Model files built in CI by android/model/build_model.py (not in git).
 
