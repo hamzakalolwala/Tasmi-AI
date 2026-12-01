@@ -34,6 +34,31 @@ public class MainActivity extends Activity {
     private WebView web;
     private Listener listener;
     private Verifier verifier;
+    private boolean live;                               // the page wants the Quran model's windows
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private long liveStarted;
+    private final Runnable liveTick = this::liveWindow;
+
+    private void scheduleLive() { ui.removeCallbacks(liveTick); ui.postDelayed(liveTick, 1500); }
+
+    /** every 1.5 s while listening: what the Quran model hears in the last 8 s (skipped while it is still busy) */
+    private void liveWindow() {
+        if (!live || !listener.listening()) return;
+        float[] audio = verifier.ready() ? listener.recentAudio(8000) : null;
+        if (audio != null && audio.length > Mic.RATE / 2) {
+            final boolean full = audio.length >= Mic.RATE * 8 * 98 / 100;   // the window is cut at its start
+            verifier.transcribe(audio, (text, took, error) -> {
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("type", "window"); o.put("text", text); o.put("ms", took); o.put("full", full);
+                    o.put("sec", audio.length / (double) Mic.RATE);
+                    if (error != null) o.put("error", error);
+                    sendJson(o);
+                } catch (Exception ignored) { }
+            });
+        }
+        ui.postDelayed(liveTick, 1500);
+    }
     private TextToSpeech tts;
     private boolean ttsReady, ttsArabic, resumed, startWhenResumed, micRefused;
     private String pendingLang;
@@ -120,6 +145,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean hasArabicVoice() { return ttsArabic; }
         @JavascriptInterface public boolean ttsReady() { return ttsReady; }
         /** the Quran model: can it check the last seconds now (model loaded, and the app is recording the mic itself) */
+        /** the Quran model as the main listener: on = every 1.5 s it says what it heard in the last 8 s ("window" events) */
+        @JavascriptInterface public void setLive(boolean on) { runOnUiThread(() -> { live = on; if (on) scheduleLive(); }); }
         @JavascriptInterface public boolean canVerify() { return verifier.ready() && listener.recentAudio(100) != null; }
         @JavascriptInterface public String modelState() { return verifier.state(); }
         /** what the Quran model heard in the last `ms` of audio: answered with a "verified" event carrying this id */
@@ -157,6 +184,7 @@ public class MainActivity extends Activity {
         keepScreenOn(true);
         listener.start(lang);
         verifier.prepare();                              // load the Quran model in the background (once)
+        if (live) scheduleLive();
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {

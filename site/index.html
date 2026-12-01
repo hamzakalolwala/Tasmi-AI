@@ -36,6 +36,8 @@ input.n{width:72px}
 .sh{display:block;text-align:center;font-size:22px;color:var(--gold);margin:6px 0 2px;line-height:1.8}
 .note{margin-top:10px;font-size:13px;padding:9px 11px;border-radius:10px;background:var(--amber2);color:#5b3a06;display:none}
 .note.show{display:block}
+.appOnly{display:none}
+.native .appOnly{display:flex}
 .model{margin-top:10px;font-size:12.5px;color:var(--mute);display:flex;align-items:center;gap:8px}
 .model .bar{flex:1;height:6px;background:#ece5d4;border-radius:4px;overflow:hidden}
 .model .bar i{display:block;height:100%;width:0;background:var(--green);transition:width .2s}
@@ -117,6 +119,7 @@ details.dbg summary{cursor:pointer;color:var(--ink)}
       <div class="seg" id="modeSeg"><button data-m="mic" class="on">Listen to me</button><button data-m="self">Self-check</button></div>
       <label><input type="checkbox" id="hideT" checked>Hide text</label>
       <label><input type="checkbox" id="voiceOn" checked>Say the right word</label>
+      <label class="appOnly"><input type="checkbox" id="quranOn" checked>Quran model listens</label>
     </div>
     <div class="note" id="note"></div>
   </div>
@@ -173,9 +176,9 @@ details.dbg summary{cursor:pointer;color:var(--ink)}
   </div>
 </div></dialog>
 
-<script src="native.js?v=16"></script>
-<script src="recite.js?v=16"></script>
-<script>window.TASMI_V = "16";</script>
-<script src="app.js?v=16"></script>
+<script src="native.js?v=17"></script>
+<script src="recite.js?v=17"></script>
+<script>window.TASMI_V = "17";</script>
+<script src="app.js?v=17"></script>
 </body>
 </html>

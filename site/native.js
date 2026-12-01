@@ -75,6 +75,7 @@
         case 'final': if (active) active._final(ev.text); break;
         case 'error': if (active) { const a = active; a._end(ev.error); } break;   // the session is over (app.js restarts it or gives up)
         case 'end': if (active) active._end(null); break;
+        case 'window': if (window.__tasmiWindow) window.__tasmiWindow(ev); break;   // the Quran model listening
         case 'verified': if (window.__tasmiVerified) window.__tasmiVerified(ev); break;   // the Quran model's answer
         case 'gap': window.__tasmiGapAt = Date.now(); break;          // Android's recogniser restarted: the mic was off a moment
         case 'mode': if (window.__tasmiMode) window.__tasmiMode(ev.mode, ev.why); break;

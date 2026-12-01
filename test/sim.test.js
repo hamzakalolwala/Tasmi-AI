@@ -213,6 +213,7 @@ const NATIVE = () => {
     speak(text, rate, id) { n.spoken.push(text); setTimeout(() => ev({ type: 'ttsDone', id }), 50); return true; },
     stopSpeaking() {}, hasArabicVoice() { return true; }, copy() { return true; }, ttsReady() { return true; },
     // the Quran model: n.model() is what it hears in the last seconds (unset = no model on this phone)
+    setLive(on) { n.live = on; },
     canVerify() { return !!n.model; }, modelState() { return n.model ? 'ready' : 'missing'; },
     verify(id) { n.asked = (n.asked || 0) + 1; if (n.model) setTimeout(() => ev({ type: 'verified', id, text: n.model(), ms: 300 }), n.modelDelay || 300); return !!n.model; },
   };
@@ -425,4 +426,88 @@ test('Android app + Quran model: the model too slow, or not on the phone → the
     assert.deepStrictEqual(r, { spoken: 1, stop: 3 }, setup);
     await p.close();
   }
+});
+
+// ---------- the Quran model as the main listener (windows of the last seconds, every 1.5 s) ----------
+const WINDOWS = async (p, { said, wrongAt, wrongWord }) => p.evaluate(async ({ said, wrongAt, wrongWord }) => {
+  delete window.__spoken;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const words = []; for (let i = 0; i < __app.passage.length; i++) { const [x, k] = __app.passage[i]; words.push([].concat(__app.S[x].i[k])); }
+  const heard = words.map((w, i) => i === wrongAt ? [wrongWord] : w);   // what the Quran model hears
+  const n = said || words.length;
+  for (let i = 3; i <= n + 3 && !__native.spoken.length; i += 3) {             // the reciter says ~3 words per 1.5 s
+    const upto = Math.min(i, n), from = Math.max(0, upto - 14);
+    nativeEvent({ type: 'window', text: heard.slice(from, upto).flat().join(' '), ms: 400, full: from > 0 });
+    await wait(60);
+  }
+  await wait(300);
+  return { spoken: __native.spoken.length, pos: __app.pos, n: __app.passage.length, stop: __app.stop && __app.stop.i, live: __native.live,
+    st: __app.W.map(w => w.st), log: (window.__log || []).map(e => e.result).join(' | '), card: document.getElementById('scWhy').textContent };
+}, { said, wrongAt, wrongWord });
+
+test('Quran model listens: follows a whole page from its windows, no stops', async () => {
+  const p = await openNative({ unit: 'page', page: 3 });
+  const r = await WINDOWS(p, {});
+  assert.deepStrictEqual(p.errs, []);
+  assert.strictEqual(r.live, true, 'the app was asked for windows');
+  assert.strictEqual(r.spoken, 0, r.log);
+  assert.strictEqual(r.pos, r.n);
+  assert.ok(r.st.every(x => x === 'ok'));
+  await p.close();
+});
+test('Quran model listens: a real wrong word → stop on it, showing what was heard', async () => {
+  const p = await openNative({ unit: 'page', page: 3 });
+  const r = await WINDOWS(p, { wrongAt: 40, wrongWord: 'السماوات' });
+  assert.deepStrictEqual([r.spoken, r.stop, r.st[40]], [1, 40, 'wr']);
+  assert.match(r.card, /السماوات/);
+  await p.close();
+});
+test('Quran model listens: it mishears a word, but Google heard it right → no stop', async () => {
+  const p = await openNative({ unit: 'page', page: 3 });
+  const r = await p.evaluate(async () => {
+    delete window.__spoken;
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const words = []; for (let i = 0; i < __app.passage.length; i++) { const [x, k] = __app.passage[i]; words.push([].concat(__app.S[x].i[k])); }
+    const heard = words.map((w, i) => i === 40 ? ['السماوات'] : w);
+    for (let i = 3; i <= words.length + 3 && !__native.spoken.length; i += 3) {
+      const upto = Math.min(i, words.length), from = Math.max(0, upto - 14);
+      nativeEvent({ type: 'partial', text: words.slice(Math.max(0, upto - 10), upto).flat().join(' ') });   // Google: right
+      await wait(20);
+      nativeEvent({ type: 'window', text: heard.slice(from, upto).flat().join(' '), ms: 400, full: from > 0 });
+      await wait(60);
+    }
+    await wait(300);
+    return { spoken: __native.spoken.length, pos: __app.pos, n: __app.passage.length, log: (window.__log || []).map(e => e.result).join(' | ') };
+  });
+  assert.strictEqual(r.spoken, 0, r.log);
+  assert.strictEqual(r.pos, r.n);
+  assert.match(r.log, /Google heard it right/);
+  await p.close();
+});
+test('Quran model listens: switched off → windows ignored, Google follows as before', async () => {
+  const p = await openNative({ unit: 'range', surah: 112, from: 1, to: 4 });
+  const r = await p.evaluate(async () => {
+    document.getElementById('quranOn').click();
+    nativeEvent({ type: 'window', text: 'قل هو الله أحد الله الصمد', ms: 300, full: false });
+    await new Promise(r => setTimeout(r, 100));
+    const afterWindow = __app.pos;
+    await nativeRecite([phrasesOf(0, 4).flat()]);
+    return { afterWindow, pos: __app.pos, live: __native.live };
+  });
+  assert.deepStrictEqual(r, { afterWindow: 0, pos: 4, live: false });
+  await p.close();
+});
+
+test('Quran model listens: the real model output for al-Mulk 1–12 (Husary, phone-like audio) → followed to the end, no stop', async () => {
+  const windows = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'fixtures/mulk-1-12.quran-model-windows.json'), 'utf8'));
+  const p = await openNative({ unit: 'range', surah: 67, from: 1, to: 12 });
+  const r = await p.evaluate(async windows => {
+    delete window.__spoken;
+    for (const w of windows) { nativeEvent({ type: 'window', text: w.text, ms: 300, full: w.t > 8 }); await new Promise(r => setTimeout(r, 15)); }
+    await new Promise(r => setTimeout(r, 300));
+    return { spoken: __native.spoken.length, pos: __app.pos, n: __app.passage.length, log: (window.__log || []).map(e => e.result).join(' | ') };
+  }, windows);
+  assert.strictEqual(r.spoken, 0, r.log);
+  assert.strictEqual(r.pos, r.n);
+  await p.close();
 });

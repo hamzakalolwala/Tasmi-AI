@@ -255,6 +255,74 @@
     return { said: 'unknown', ctx: near.length };
   }
 
-  const API = { norm, same, words, prep, tokens, confirm, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
+  // ---------- the Quran model as the main listener: overlapping windows of what it heard ----------
+  /** Line one window of heard words up against the passage around pos (local alignment ending with the last words
+   *  heard) and judge passage words from pos on. The first word (if the window was cut there) and the last word (maybe
+   *  still being said) count when they match, never as wrong. → {status: {wi: ok|wr|ms}, frontier, firstWi, overlap} */
+  function track(T, pos, Hraw, cutStart) {
+    const Hr = (Array.isArray(Hraw) ? Hraw : prep(Hraw)).filter(w => norm(w)), H = Hr.map(norm);
+    const lo = T.findIndex(t => t.wi >= pos - 20), hiT = T.findIndex(t => t.wi > pos + 40);
+    const E = T.slice(Math.max(0, lo), hiT < 0 ? T.length : hiT);
+    const N = H.length, K = E.length, Wd = K + 1;
+    if (!N || !K) return null;
+    const dp = new Float32Array((N + 1) * Wd), bk = new Int8Array((N + 1) * Wd);
+    let best = 0, bi = 0, bj = 0;
+    for (let i = 1; i <= N; i++) for (let j = 1; j <= K; j++) {
+      const ok = same(H[i - 1], E[j - 1].k) || E[j - 1].free;
+      const m = dp[(i - 1) * Wd + j - 1] + (ok ? 2 : -1.5), l = dp[i * Wd + j - 1] - (E[j - 1].free ? 0 : 1.2), u = dp[(i - 1) * Wd + j] - 1;
+      let v = 0, b = 0; if (m > v) { v = m; b = ok ? 1 : 4; } if (l > v) { v = l; b = 2; } if (u > v) { v = u; b = 3; }
+      dp[i * Wd + j] = v; bk[i * Wd + j] = b;
+      if (i >= N - 1 && v > best) { best = v; bi = i; bj = j; }
+    }
+    const tok = {}, heard = {}; let i = bi, j = bj, firstWi = Infinity, lastWi = -1;
+    while (i > 0 && j > 0 && bk[i * Wd + j]) {
+      const b = bk[i * Wd + j], wi = E[j - 1].wi, edge = i === N || (cutStart && i === 1);
+      if (b === 1) { tok[j - 1] = 'ok'; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i--; j--; }
+      else if (b === 4 && edge) { i--; j--; }
+      else if (b === 4) { tok[j - 1] = 'wr'; heard[wi] = Hr[i - 1]; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i--; j--; }
+      else if (b === 2) { tok[j - 1] = 'ms'; j--; } else i--;
+    }
+    const status = {};
+    E.forEach((t, k) => { if (tok[k] && t.wi >= pos) { const p = status[t.wi]; status[t.wi] = !p || p === 'ok' ? tok[k] : p; } });
+    return { status, heard, frontier: lastWi, firstWi, overlap: firstWi < pos || pos === 0 };
+  }
+
+  /** Follows the reciter from overlapping windows. Each window votes, for the words it covers: right, or wrong/missing
+   *  (only with a right word heard after it — the reciter went on). A word is right when its right votes win; wrong when
+   *  2 windows say so and none says right; a word the windows have moved past (they resume ≤6 words on with 3+ right
+   *  words, twice) is decided on its votes, a tie going to the reciter. Only windows continuing from pos vote.
+   *  feed(pos, words, cutStart) → {pos: new pos, stop: {wi, kind} | null, frontier} */
+  function tracker(T, n) {
+    let good = {}, bad = {}, passedCount = 0; const heardAs = {};
+    return {
+      reset() { good = {}; bad = {}; passedCount = 0; },
+      /** the reciter is past this word (accepted, or corrected) */
+      accept(wi) { good[wi] = 99; bad[wi] = 0; },
+      /** forget the votes from here on (after a correction: the reciter says it again) */
+      forget(from) { for (const k of Object.keys(good)) if (+k >= from) delete good[k]; for (const k of Object.keys(bad)) if (+k >= from) delete bad[k]; passedCount = 0; },
+      feed(pos, H, cutStart) {
+        const res = track(T, pos, H, cutStart);
+        if (!res) return { pos, stop: null, frontier: pos - 1 };
+        const contiguous = res.firstWi <= pos + 6;
+        const okAfter = wi => Object.entries(res.status).some(([x, s2]) => +x > wi && s2 === 'ok');
+        for (const [k, st] of Object.entries(res.status)) {
+          const wi = +k; if (wi < pos || !contiguous || wi > pos + 15) continue;
+          if (st === 'ok') good[wi] = (good[wi] || 0) + 1;
+          else if (okAfter(wi) && (wi > pos || res.overlap)) { bad[wi] = (bad[wi] || 0) + 1; if (res.heard[wi]) heardAs[wi] = res.heard[wi]; }
+        }
+        const okRun = Object.entries(res.status).filter(([x, st]) => +x >= res.firstWi && st === 'ok').length;
+        passedCount = res.firstWi > pos && res.firstWi - pos <= 6 && okRun >= 3 ? passedCount + 1 : 0;
+        while (pos < n) {
+          const g = good[pos] || 0, b = bad[pos] || 0, passed = passedCount >= 2 && pos < res.firstWi;
+          if (g > b || (passed && g >= 1 && g >= b)) { pos++; continue; }
+          if (b >= 2 || (passed && b >= 1) || (passed && g === 0 && b === 0)) return { pos, stop: { wi: pos, kind: b ? (heardAs[pos] ? 'wr' : 'ms') : 'ms', heard: heardAs[pos] || '' }, frontier: res.frontier };
+          break;
+        }
+        return { pos, stop: null, frontier: res.frontier };
+      },
+    };
+  }
+
+  const API = { norm, same, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Recite = API;
 })(typeof self !== 'undefined' ? self : this);

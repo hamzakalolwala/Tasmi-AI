@@ -116,7 +116,7 @@
   function reset() {
     W = passage.map(() => ({ st: 'p', everWrong: false, heard: '' }));
     pos = 0; selfPtr = 0; hints = new Set(); heardFinal = ''; interim = ''; dropN = 0; live = null; hideStop();
-    if (typeof verdicts !== 'undefined') { verdicts.clear(); if (verifying) clearTimeout(verifying.timer); verifying = null; }
+    if (typeof verdicts !== 'undefined') { verdicts.clear(); if (verifying) clearTimeout(verifying.timer); verifying = null; qt = null; googleDone = googleNow = ''; }
     render();
   }
 
@@ -252,12 +252,15 @@
     }
     note(''); heardFinal = ''; interim = ''; dropN = 0; forgetVerdicts(pos);
     wantListen = true;
+    googleDone = googleNow = ''; if (qt) qt.forget(pos);
     if (L.start() === false) { wantListen = false; note(NOTES.error, true); }
     else { listening = true; keepAwake(true); }
+    setLive();
     setMain(); render(); status();
   }
   function stopListening() {
     forgetVerdicts(pos);
+    lastWindowAt = 0; try { if (window.TasmiNative && TasmiNative.setLive) TasmiNative.setLive(false); } catch (e) {}
     wantListen = false; listening = false; sayToken++; muted = false; pending = null; clearTimeout(pendingT);
     if (L) L.stop(); keepAwake(false);
     live = null; interim = ''; setMain(); render(); status();
@@ -278,6 +281,11 @@
   function thinkSoon() { if (thinkQ) return; thinkQ = requestAnimationFrame(() => { thinkQ = 0; if (interim) think(false); }); }
   function think(final) {
     if (final && thinkQ) { cancelAnimationFrame(thinkQ); thinkQ = 0; }
+    if (quranLive()) {
+      googleNow = (heardFinal + ' ' + interim).trim();
+      if (final) { googleDone = (googleDone + ' ' + heardFinal).trim().split(/\s+/).slice(-40).join(' '); heardFinal = ''; googleNow = ''; }
+      return render();
+    }
     const said = (heardFinal + ' ' + interim).trim();
     if (!said) return;
     // basmala / isti'adha before the words are not part of the passage — except in al-Fatiha, where the basmala is ayah 1
@@ -380,6 +388,46 @@
   window.__tasmiVerified = answer;
   const VERIFY_MS = TEST && params.has('verifyms') ? +params.get('verifyms') : 3000;
 
+  // ---------- the Quran model as the main listener (Android app) ----------
+  // Every 1.5 s the app's Quran model says what it heard in the last 8 s; Recite.tracker follows the reciter from those
+  // overlapping windows. Before a stop, Google is asked as a second ear: if Google heard that word right, no stop.
+  // While windows come in, Google's own judging is off (its words only feed that second ear).
+  let qt = null, lastWindowAt = 0, googleDone = '', googleNow = '';
+  const winLog = [];
+  const quranWanted = () => !!(window.TasmiNative && TasmiNative.setLive && $('quranOn').checked);
+  const quranLive = () => Date.now() - lastWindowAt < 4500;
+  function setLive() { try { if (window.TasmiNative && TasmiNative.setLive) TasmiNative.setLive(quranWanted() && wantListen); } catch (e) {} }
+  function window_(ev) {
+    winLog.push({ t: new Date().toLocaleTimeString(), pos, text: ev.text, ms: ev.ms, full: ev.full, error: ev.error }); if (winLog.length > 120) winLog.shift();
+    if (muted || !wantListen || mode !== 'mic' || !quranWanted() || ev.error || pos >= passage.length) return;
+    lastWindowAt = Date.now();
+    if (!qt) qt = Recite.tracker(T, passage.length);
+    // basmala / isti'adha before the passage are not part of it (in al-Fatiha the basmala is ayah 1)
+    let fatiha = false;
+    for (let i = Math.max(0, pos - 8); i <= Math.min(pos, passage.length - 1); i++) { const x = S[passage[i][0]]; if (x.sn === 1 && x.an <= 2) fatiha = true; }
+    const text = fatiha ? ev.text : Recite.withoutPreamble(ev.text);
+    const r = qt.feed(pos, Recite.prep(text), !!ev.full);
+    for (let i = pos; i < r.pos; i++) mark(i, 'ok');
+    const moved = r.pos > pos;
+    pos = r.pos;
+    live = r.frontier >= pos ? { a: pos, frontier: r.frontier } : null;
+    if (moved) { hideStop(); if (pos >= passage.length) toastNote('MashaAllah, you reached the end. Tap <b>Finish</b> for your result, or <b>Next</b> for the next part.'); }
+    if (r.stop) return quranStop(r.stop, ev.text);
+    render();
+  }
+  window.__tasmiWindow = window_;
+  function quranStop(st, modelText) {
+    // the second ear: did Google hear this word said right? (what Google heard in the last phrases)
+    const g = Recite.confirm(T, st.wi, (googleDone + ' ' + googleNow).trim());
+    if (g.said === 'said') {
+      qt.accept(st.wi); mark(st.wi, 'ok'); pos = Math.max(pos, st.wi + 1);
+      addLog({ heard: modelText, result: `Quran model: ${st.kind === 'ms' ? 'skipped' : 'wrong'} ${wordName(st.wi)}${st.heard ? ' (heard ' + st.heard + ')' : ''} — Google heard it right, not stopped` });
+      return render();
+    }
+    qt.forget(st.wi);
+    correct({ a: pos, frontier: st.wi }, { stop: st.wi, kind: st.kind, heard: st.heard }, modelText);
+  }
+
   // ---------- the muhaffiz stops you and says the right word ----------
   /** forget the Quran model's answers from here on, and any question still out (a stop, a new start, a correction) */
   function forgetVerdicts(from) {
@@ -388,6 +436,7 @@
   }
   function correct(res, d, text) {
     forgetVerdicts(d.stop);
+    googleDone = googleNow = ''; if (qt) qt.forget(d.stop);
     for (let i = pos; i < d.stop; i++) mark(i, 'ok');
     mark(d.stop, d.kind === 'ms' ? 'ms' : 'wr', d.heard);
     pos = d.stop; heardFinal = ''; interim = ''; live = null; dropN = 0;
@@ -550,16 +599,16 @@
     note(mode === 'self' ? 'Recite from memory, then tap <b>Reveal next ayah</b> to check yourself. Tap a word you got wrong to mark it red.' : '');
     reset(); setMain(); status();
   });
-  ['hideT', 'voiceOn'].forEach(id => {
+  ['hideT', 'voiceOn', 'quranOn'].forEach(id => {
     const saved = lsGet('emuhaffiz.' + id, null); if (saved !== null) $(id).checked = saved;
-    $(id).addEventListener('change', () => { lsSet('emuhaffiz.' + id, $(id).checked); render(); });
+    $(id).addEventListener('change', () => { lsSet('emuhaffiz.' + id, $(id).checked); if (id === 'quranOn') { lastWindowAt = 0; setLive(); } render(); });
   });
   $('surah').addEventListener('change', () => { $('from').value = 1; $('ayah').value = 1; $('to').value = SURAHS[+$('surah').value - 1][3]; build(); });
   ['unit', 'page', 'para', 'ruba', 'nisf', 'ayah', 'from', 'to'].forEach(id => $(id).addEventListener('change', build));
   $('prevU').addEventListener('click', () => step(-1));
   $('nextU').addEventListener('click', () => step(1));
   $('copyLog').addEventListener('click', () => {
-    const text = JSON.stringify({ unit: unitLabel, ua: navigator.userAgent, log }, null, 1);
+    const text = JSON.stringify({ unit: unitLabel, ua: navigator.userAgent, log, quranModelWindows: winLog.slice(-60) }, null, 1);
     if (window.__tasmiCopy && window.__tasmiCopy(text)) return toastNote('Log copied. Paste it to Claude.');
     navigator.clipboard.writeText(text)
       .then(() => toastNote('Log copied. Paste it to Claude.'), () => toastNote('Could not copy.'));
