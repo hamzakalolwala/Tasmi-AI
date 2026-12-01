@@ -14,5 +14,8 @@ if [ ! -d venv ]; then echo "First time: setting up (a few minutes)…"; python3
 python3 -m pip install -q --upgrade pip
 python3 -m pip install -q torch transformers numpy
 curl -fsSL -o tasmi_server.py "https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/$BRANCH/server/tasmi_server.py"
+# public models: don't send a saved (maybe expired) Hugging Face login
+unset HF_TOKEN HUGGING_FACE_HUB_TOKEN
+export HF_HUB_DISABLE_IMPLICIT_TOKEN=1
 # keep the Mac awake while it serves the phone
 exec caffeinate -i python3 tasmi_server.py "$@"

@@ -12,6 +12,11 @@ POST /transcribe   body: 16 kHz mono 16-bit little-endian PCM (at most 30 s); he
 GET  /health       → {"ok": true, "model": "...", "device": "mps"}   (no token needed)
 """
 import argparse, json, os, secrets, socket, sys, threading, time
+
+# these models are public: never send a saved Hugging Face login (an expired one makes every download fail with 401)
+for k in ('HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN'):
+    os.environ.pop(k, None)
+os.environ['HF_HUB_DISABLE_IMPLICIT_TOKEN'] = '1'
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DEFAULT_MODEL = 'naazimsnh02/whisper-large-v3-turbo-ar-quran'
@@ -40,10 +45,14 @@ class Ears:
         self.device = device
         dtype = torch.float16 if device in ('mps', 'cuda') else torch.float32
         try:
-            self.proc = WhisperProcessor.from_pretrained(name)
+            self.proc = WhisperProcessor.from_pretrained(name, token=False)
         except Exception:                                   # some fine-tunes ship without the processor files
-            self.proc = WhisperProcessor.from_pretrained('openai/whisper-large-v3-turbo')
-        self.model = WhisperForConditionalGeneration.from_pretrained(name, dtype=dtype).to(device).eval()
+            self.proc = WhisperProcessor.from_pretrained('openai/whisper-large-v3-turbo', token=False)
+        try:                                                # (the argument was renamed between transformers versions)
+            m = WhisperForConditionalGeneration.from_pretrained(name, dtype=dtype, token=False)
+        except TypeError:
+            m = WhisperForConditionalGeneration.from_pretrained(name, torch_dtype=dtype, token=False)
+        self.model = m.to(device).eval()
         tok = self.proc.tokenizer
         # the start of every transcript: Arabic, transcribe, no timestamps (older fine-tunes reject language=…)
         self.prompt = [tok.convert_tokens_to_ids(t) for t in ('<|startoftranscript|>', '<|ar|>', '<|transcribe|>', '<|notimestamps|>')]
