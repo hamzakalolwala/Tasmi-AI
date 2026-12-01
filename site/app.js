@@ -116,7 +116,7 @@
   function reset() {
     W = passage.map(() => ({ st: 'p', everWrong: false, heard: '' }));
     pos = 0; selfPtr = 0; hints = new Set(); heardFinal = ''; interim = ''; dropN = 0; live = null; hideStop();
-    if (typeof verdicts !== 'undefined') { verdicts.clear(); if (verifying) clearTimeout(verifying.timer); verifying = null; qt = null; googleDone = googleNow = ''; }
+    if (typeof verdicts !== 'undefined') { verdicts.clear(); if (verifying) clearTimeout(verifying.timer); verifying = null; qt = null; googleDone = googleNow = ''; weak = false; quality.length = 0; }
     render();
   }
 
@@ -392,7 +392,8 @@
   // Every 1.5 s the app's Quran model says what it heard in the last 8 s; Recite.tracker follows the reciter from those
   // overlapping windows. Before a stop, Google is asked as a second ear: if Google heard that word right, no stop.
   // While windows come in, Google's own judging is off (its words only feed that second ear).
-  let qt = null, lastWindowAt = 0, googleDone = '', googleNow = '', stuck = 0;
+  let qt = null, lastWindowAt = 0, googleDone = '', googleNow = '', stuck = 0, weak = false, modelHeard = '';
+  const quality = [], fronts = [];     // how much of each recent window matched the passage; how far they reached
   const winLog = [];
   const quranWanted = () => !!(window.TasmiNative && TasmiNative.setLive && $('quranOn').checked);
   const quranLive = () => Date.now() - lastWindowAt < 4500;
@@ -400,28 +401,47 @@
   function window_(ev) {
     winLog.push({ t: new Date().toLocaleTimeString(), pos, text: ev.text, ms: ev.ms, full: ev.full, error: ev.error }); if (winLog.length > 120) winLog.shift();
     if (muted || !wantListen || mode !== 'mic' || !quranWanted() || ev.error || pos >= passage.length) return;
-    lastWindowAt = Date.now();
     if (!qt) qt = Recite.tracker(T, passage.length, { makharij: $('makharijOn').checked });
     // basmala / isti'adha before the passage are not part of it (in al-Fatiha the basmala is ayah 1)
     let fatiha = false;
     for (let i = Math.max(0, pos - 8); i <= Math.min(pos, passage.length - 1); i++) { const x = S[passage[i][0]]; if (x.sn === 1 && x.an <= 2) fatiha = true; }
     const text = fatiha ? ev.text : Recite.withoutPreamble(ev.text);
+    const before = pos;
     const r = qt.feed(pos, Recite.prep(text), !!ev.full);
+    // the model can't follow this recitation (too fast — hadr — or too noisy): most of what it hears isn't in the
+    // passage here. Then Google judges, as without the model, until the model matches again.
+    if (Recite.prep(text).length >= 3) { quality.push(r.quality || 0); if (quality.length > 5) quality.shift(); }
+    const avg = quality.length >= 3 ? quality.reduce((a, b) => a + b, 0) / quality.length : 1;
+    if (!weak && avg < 0.4) { weak = true; addLog({ heard: ev.text, result: `Quran model can't follow here (matched ${Math.round(avg * 100)}%) — Google listens` }); }
+    else if (weak && avg >= 0.55) { weak = false; qt.forget(pos); addLog({ heard: ev.text, result: `Quran model follows again (matched ${Math.round(avg * 100)}%)` }); }
+    if (weak) { lastWindowAt = 0; return render(); }
+    if (!quranLive()) { googleDone = (googleDone + ' ' + heardFinal + ' ' + interim).trim().split(/\s+/).slice(-40).join(' '); heardFinal = ''; interim = ''; googleNow = ''; }
+    lastWindowAt = Date.now();
+    if (r.pos < before) return render();
     for (let i = pos; i < r.pos; i++) mark(i, 'ok');
     const moved = r.pos > pos;
     pos = r.pos;
     // stuck on a word the model keeps mishearing (or merging with the next one) for 2 windows: if Google heard it
     // said right, take Google's word for it and move on
     stuck = moved || r.stop ? 0 : stuck + 1;
-    if (stuck >= 2) {
+    // (only the one word it is stuck on, and only once the model has heard the reciter go on past it — the page never
+    // runs ahead of what the model heard)
+    // (the passage's last word has nothing after it: there, the model having heard up to the word before it in its
+    // last few windows is enough)
+    fronts.push(r.frontier); if (fronts.length > 3) fronts.shift();
+    const last = pos === passage.length - 1, pastIt = r.frontier > pos || (last && Math.max(...fronts) >= pos - 1);
+    if ((stuck >= 2 || (last && stuck >= 1)) && pastIt) {
       const google = (googleDone + ' ' + googleNow).trim();
-      while (pos < passage.length && Recite.confirm(T, pos, google).said === 'said') {
+      for (let n = 0; n < 2 && pos < passage.length && (pos < r.frontier || pos === passage.length - 1) && Recite.confirm(T, pos, google).said === 'said'; n++) {
         qt.accept(pos); mark(pos, 'ok');
-        addLog({ heard: ev.text, result: `Quran model unsure of ${wordName(pos)} — Google heard it right, moving on` });
+        addLog({ heard: ev.text, note: 'Google heard: ' + google.split(/\s+/).slice(-12).join(' '), result: `Quran model unsure of ${wordName(pos)} — Google heard it right, moving on` });
         pos++; stuck = 0;
       }
     }
-    live = r.frontier >= pos ? { a: pos, frontier: r.frontier } : null;
+    // "being heard": only the words this window matched, going on from pos without a gap
+    let f = pos - 1; while (f + 1 < passage.length && f + 1 <= r.frontier && r.status && r.status[f + 1] === 'ok') f++;
+    live = f >= pos ? { a: pos, frontier: f } : null;
+    modelHeard = ev.text;
     if (moved) { hideStop(); if (pos >= passage.length) toastNote('MashaAllah, you reached the end. Tap <b>Finish</b> for your result, or <b>Next</b> for the next part.'); }
     if (r.stop) return quranStop(r.stop, ev.text);
     render();
@@ -433,7 +453,7 @@
     const g = st.kind === 'mk' ? { said: 'unknown' } : Recite.confirm(T, st.wi, (googleDone + ' ' + googleNow).trim());
     if (g.said === 'said') {
       qt.accept(st.wi); mark(st.wi, 'ok'); pos = Math.max(pos, st.wi + 1);
-      addLog({ heard: modelText, result: `Quran model: ${st.kind === 'ms' ? 'skipped' : 'wrong'} ${wordName(st.wi)}${st.heard ? ' (heard ' + st.heard + ')' : ''} — Google heard it right, not stopped` });
+      addLog({ heard: modelText, note: 'Google heard: ' + (googleDone + ' ' + googleNow).trim().split(/\s+/).slice(-12).join(' '), result: `Quran model: ${st.kind === 'ms' ? 'skipped' : 'wrong'} ${wordName(st.wi)}${st.heard ? ' (heard ' + st.heard + ')' : ''} — Google heard it right, not stopped` });
       return render();
     }
     qt.forget(st.wi);
@@ -530,7 +550,8 @@
     const pct = W.length ? Math.round(100 * Math.min(reach, W.length) / W.length) : 0;
     $('stats').innerHTML = `<span>Progress <b>${pct}%</b></span><span>Correct <b>${ok}</b></span><span>Mistakes <b>${wrong}</b></span><span>Fixed <b>${fixed}</b></span>`;
     $('mushaf').classList.toggle('hide', $('hideT').checked);
-    $('heard').textContent = listening && (heardFinal || interim) ? (heardFinal + ' ' + interim).trim().split(/\s+/).slice(-12).join(' ') : '';
+    $('heard').textContent = listening && quranLive() ? modelHeard.split(/\s+/).slice(-12).join(' ')
+      : listening && (heardFinal || interim) ? (heardFinal + ' ' + interim).trim().split(/\s+/).slice(-12).join(' ') : '';
   }
   function setMain() {
     const b = $('mainBtn');

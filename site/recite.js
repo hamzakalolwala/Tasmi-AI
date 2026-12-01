@@ -298,22 +298,22 @@
       dp[i * Wd + j] = v; bk[i * Wd + j] = b;
       if (i >= N - 1 && v > best) { best = v; bi = i; bj = j; }
     }
-    const tok = {}, heard = {}; let i = bi, j = bj, firstWi = Infinity, lastWi = -1;
+    const tok = {}, heard = {}; let i = bi, j = bj, firstWi = Infinity, lastWi = -1, hits = 0;
     while (i > 0 && j > 0 && bk[i * Wd + j]) {
       const b = bk[i * Wd + j], wi = E[j - 1].wi, edge = i === N || (cutStart && i === 1);
       if (b === 1 && mk && !E[j - 1].free && !sameSpelling(H[i - 1], E[j - 1].k) && sameSound(H[i - 1], E[j - 1].k) && !edge) {
         tok[j - 1] = 'mk'; heard[wi] = Hr[i - 1]; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i--; j--;   // makharij
       }
-      else if (b === 1) { tok[j - 1] = 'ok'; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i--; j--; }
+      else if (b === 1) { tok[j - 1] = 'ok'; hits++; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i--; j--; }
       else if (b === 4 && edge) { i--; j--; }
       else if (b === 4) { tok[j - 1] = 'wr'; heard[wi] = Hr[i - 1]; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i--; j--; }
-      else if (b === 5) { tok[j - 1] = 'ok'; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i -= 2; j--; }
-      else if (b === 6) { tok[j - 1] = tok[j - 2] = 'ok'; firstWi = Math.min(firstWi, E[j - 2].wi); lastWi = Math.max(lastWi, wi); i--; j -= 2; }
+      else if (b === 5) { tok[j - 1] = 'ok'; hits += 2; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i -= 2; j--; }
+      else if (b === 6) { tok[j - 1] = tok[j - 2] = 'ok'; hits++; firstWi = Math.min(firstWi, E[j - 2].wi); lastWi = Math.max(lastWi, wi); i--; j -= 2; }
       else if (b === 2) { tok[j - 1] = 'ms'; j--; } else i--;
     }
     const status = {};
     E.forEach((t, k) => { if (tok[k] && t.wi >= pos) { const p = status[t.wi]; status[t.wi] = !p || p === 'ok' ? tok[k] : p; } });
-    return { status, heard, frontier: lastWi, firstWi, overlap: firstWi < pos || pos === 0 };
+    return { status, heard, frontier: lastWi, firstWi, overlap: firstWi < pos || pos === 0, hits, heardN: N };
   }
 
   /** Follows the reciter from overlapping windows. Each window votes, for the words it covers: right, or wrong/missing
@@ -322,7 +322,7 @@
    *  words, twice) is decided on its votes, a tie going to the reciter. Only windows continuing from pos vote.
    *  feed(pos, words, cutStart) → {pos: new pos, stop: {wi, kind} | null, frontier} */
   function tracker(T, n, opts) {
-    let good = {}, bad = {}, passedCount = 0; const heardAs = {}, kindAs = {};
+    let good = {}, bad = {}, passedCount = 0, lastFirst = -1; const heardAs = {}, kindAs = {};
     return {
       reset() { good = {}; bad = {}; passedCount = 0; },
       /** the reciter is past this word (accepted, or corrected) */
@@ -331,7 +331,8 @@
       forget(from) { for (const k of Object.keys(good)) if (+k >= from) delete good[k]; for (const k of Object.keys(bad)) if (+k >= from) delete bad[k]; passedCount = 0; },
       feed(pos, H, cutStart) {
         const res = track(T, pos, H, cutStart, opts);
-        if (!res) return { pos, stop: null, frontier: pos - 1 };
+        if (!res) return { pos, stop: null, frontier: pos - 1, quality: 0 };
+        const quality = res.heardN ? res.hits / res.heardN : 0;   // how much of what it heard is in the passage here
         const contiguous = res.firstWi <= pos + 6;
         const okAfter = wi => Object.entries(res.status).some(([x, s2]) => +x > wi && s2 === 'ok');
         for (const [k, st] of Object.entries(res.status)) {
@@ -340,15 +341,19 @@
           else if (okAfter(wi) && (wi > pos || res.overlap)) { bad[wi] = (bad[wi] || 0) + 1; if (res.heard[wi]) heardAs[wi] = res.heard[wi]; kindAs[wi] = st; }
         }
         const okRun = Object.entries(res.status).filter(([x, st]) => +x >= res.firstWi && st === 'ok').length;
-        passedCount = res.firstWi > pos && res.firstWi - pos <= 6 && okRun >= 3 ? passedCount + 1 : 0;
+        // the windows resume after pos: just after it (≤6 words on, 3+ right), or — a big skip (an ayah or more) — further
+        // on with 4+ right words; twice in a row at about the same place
+        const resumes = res.firstWi > pos && ((res.firstWi - pos <= 6 && okRun >= 3) || (res.firstWi - pos <= 40 && okRun >= 4));
+        passedCount = resumes && (passedCount === 0 || Math.abs(res.firstWi - lastFirst) <= 4) ? passedCount + 1 : 0;
+        lastFirst = resumes ? res.firstWi : -1;
         while (pos < n) {
           const g = good[pos] || 0, b = bad[pos] || 0, passed = passedCount >= 2 && pos < res.firstWi;
           // a tie goes to the reciter once a window heard it right (one window may have mis-split the word)
           if (g > b || (g >= 1 && g >= b)) { pos++; continue; }
-          if (b >= 2 || (passed && b >= 1) || (passed && g === 0 && b === 0)) return { pos, stop: { wi: pos, kind: b ? (kindAs[pos] === 'mk' ? 'mk' : heardAs[pos] ? 'wr' : 'ms') : 'ms', heard: heardAs[pos] || '' }, frontier: res.frontier };
+          if (b >= 2 || (passed && b >= 1) || (passed && g === 0 && b === 0)) return { pos, stop: { wi: pos, kind: b ? (kindAs[pos] === 'mk' ? 'mk' : heardAs[pos] ? 'wr' : 'ms') : 'ms', heard: heardAs[pos] || '' }, frontier: res.frontier, quality };
           break;
         }
-        return { pos, stop: null, frontier: res.frontier };
+        return { pos, stop: null, frontier: res.frontier, quality, status: res.status };
       },
     };
   }

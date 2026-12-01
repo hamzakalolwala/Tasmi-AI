@@ -571,3 +571,61 @@ test('Makharij: the model hears والصابئين said as والسابعين �
     await p.close();
   }
 });
+
+test('Quran model listens: skipping a whole ayah (9 words) → stop on the first skipped word', async () => {
+  const p = await openNative({ unit: 'range', surah: 1, from: 1, to: 7 });
+  const r = await p.evaluate(async () => {
+    delete window.__spoken;
+    const words = phrasesOf(0, __app.passage.length).flat();
+    const said = [...words.slice(0, 8), ...words.slice(17)];          // ...رب العالمين اهدنا الصراط... (الرحمن … نستعين left out)
+    for (let i = 2; i <= said.length + 3 && !__native.spoken.length; i += 2) {
+      const upto = Math.min(i, said.length);
+      nativeEvent({ type: 'window', text: said.slice(Math.max(0, upto - 9), upto).join(' '), ms: 900, full: upto > 9 });
+      await new Promise(r => setTimeout(r, 50));
+    }
+    await new Promise(r => setTimeout(r, 300));
+    return { spoken: __native.spoken.length, stop: __app.stop && __app.stop.i, title: document.getElementById('scTitle').textContent };
+  });
+  assert.deepStrictEqual([r.spoken, r.stop], [1, 8]);
+  assert.match(r.title, /skipped/);
+  await p.close();
+});
+test("Quran model listens: Hamza's fast (hadr) al-Fatiha — the model can't follow → Google judges instead, and catches his skip", async () => {
+  const windows = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'fixtures/fatiha-hamza-hadr.quran-model-windows.json'), 'utf8'));
+  const p = await openNative({ unit: 'range', surah: 1, from: 1, to: 7 });
+  const r = await p.evaluate(async windows => {
+    delete window.__spoken;
+    const words = phrasesOf(0, __app.passage.length).flat();
+    const google = [...words.slice(0, 8), ...words.slice(17)];        // Google heard the skip (الرحمن … نستعين left out)
+    for (const [x, text] of windows.entries()) {
+      if (__native.spoken.length) break;
+      nativeEvent({ type: 'partial', text: google.slice(0, Math.min(google.length, Math.round((x + 1) * google.length / windows.length))).join(' ') });
+      await new Promise(r => setTimeout(r, 40));
+      nativeEvent({ type: 'window', text, ms: 1400, full: x >= 6 }); await new Promise(r => setTimeout(r, 40));
+    }
+    if (!__native.spoken.length) { nativeEvent({ type: 'final', text: google.join(' ') }); await new Promise(r => setTimeout(r, 300)); }
+    return { spoken: __native.spoken.length, stop: __app.stop && __app.stop.i, log: (window.__log || []).map(e => e.result).join(' | ') };
+  }, windows);
+  assert.match(r.log, /can't follow/);
+  assert.deepStrictEqual([r.spoken, r.stop], [1, 8], r.log);
+  await p.close();
+});
+
+test('in sync: nothing is marked or highlighted ahead of what the Quran model heard, even when Google is ahead', async () => {
+  const p = await openNative({ unit: 'range', surah: 1, from: 1, to: 7 });
+  const r = await p.evaluate(async () => {
+    delete window.__spoken;
+    const words = phrasesOf(0, __app.passage.length).flat();
+    nativeEvent({ type: 'partial', text: words.join(' ') });                 // Google already has the whole surah
+    for (let upto = 2; upto <= 12; upto += 2) {                              // the model has heard only the first 12 words
+      nativeEvent({ type: 'window', text: words.slice(Math.max(0, upto - 8), upto).join(' '), ms: 900, full: upto > 8 });
+      await new Promise(r => setTimeout(r, 60));
+    }
+    await new Promise(r => setTimeout(r, 200));
+    const spans = [...document.querySelectorAll('#mushaf .w')];
+    return { pos: __app.pos, ahead: spans.slice(12).filter(s => /\b(ok|live)\b/.test(s.className)).length, heard: document.getElementById('heard').textContent };
+  });
+  assert.ok(r.pos <= 12, 'pos ' + r.pos);
+  assert.strictEqual(r.ahead, 0, 'words after the 12th lit up');
+  await p.close();
+});
