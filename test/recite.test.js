@@ -198,3 +198,15 @@ test('Quran model: a word skipped after going back to repeat is still a skip (on
   assert.strictEqual(R.confirm(P.T, wi, t).said, 'not');
   assert.strictEqual(R.confirm(P.T, wi, 'إياك نعبد وإياك نستعين اهدنا الصراط').said, 'said');
 });
+
+test('sound-alike letters: والسابعين is والصابئين (how the model heard Hamza), but different words stay different', () => {
+  const S = (a, b) => R.same(R.norm(a), R.norm(b));
+  assert.strictEqual(S('والسابعين', 'والصابئين'), true);
+  assert.strictEqual(S('المغدوب', 'المغضوب'), true);
+  assert.strictEqual(S('الطالين', 'الضالين'), true);
+  assert.strictEqual(S('الظالمين', 'الضالين'), false);
+  assert.strictEqual(S('يعلمون', 'يعملون'), false);
+  assert.strictEqual(S('تعلمون', 'تعملون'), false);
+  assert.strictEqual(S('الكافرين', 'الكاذبين'), false);
+  assert.strictEqual(S('قل', 'كل'), false);
+});

@@ -33,6 +33,10 @@
     if (v === undefined) { v = same0(h, e); if (sameCache.size > 50000) sameCache.clear(); sameCache.set(key, v); }
     return v;
   }
+  /** how a word sounds, roughly: letters a recogniser confuses in recitation become one letter (ص/س, ض/د/ظ, ط/ت,
+   *  ث/س, ذ/ز, ح/ه), and hamza / ع / long vowels inside the word are dropped (الصابئين heard as السابعين) */
+  const SOUND_MAP = { 'ص': 'س', 'ث': 'س', 'ض': 'د', 'ظ': 'د', 'ط': 'ت', 'ذ': 'ز', 'ح': 'ه' };
+  const sound = w => w[0] + w.slice(1).replace(/[صثضظطذح]/g, c => SOUND_MAP[c]).replace(/[اءعيى]/g, '').replace(/(.)\1+/g, '$1');
   function same0(h, e) {
     if (!h || !e) return false;
     if (h === e) return true;
@@ -40,7 +44,9 @@
     if (L <= 2) return L === 2 && h.length === 2 && e.length === 2 && lev(h, e) === 1 && SOUND.some(g => [...h].every((c, i) => c === e[i] || (g.includes(c) && g.includes(e[i]))));
     // hamza, ة/ه and long alef are already normalised away, so a real difference is a different word:
     // allow one slipped letter (two only in very long words) — يعلمون for يعملون is a mistake
-    return lev(h, e) <= (L >= 10 ? 2 : 1);
+    if (lev(h, e) <= (L >= 10 ? 2 : 1)) return true;
+    // a longer word recited right but heard with sound-alike letters (والصابئين as والسابعين): exactly the same sounds
+    return L >= 6 && sound(h) === sound(e) && sound(h).length >= 4;
   }
   const DIG = { 1: 'واحد', 2: 'اثنين', 3: 'ثلاثة', 4: 'أربعة', 5: 'خمسة', 6: 'ستة', 7: 'سبعة', 8: 'ثمانية', 9: 'تسعة', 10: 'عشرة', 30: 'ثلاثين', 40: 'أربعين', 50: 'خمسين', 60: 'ستين', 70: 'سبعين', 100: 'مائة', 200: 'مائتين', 1000: 'ألف', 2000: 'ألفين' };
   const FILLER = /^(آ+|ا{2,}|ام{3,}|م{3,}|ء+|[آا]ه+)$/;   // on the raw word: آآ اممم ممم اه — not مم (86:5) or امم (أمم)
@@ -271,6 +277,10 @@
       const ok = same(H[i - 1], E[j - 1].k) || E[j - 1].free;
       const m = dp[(i - 1) * Wd + j - 1] + (ok ? 2 : -1.5), l = dp[i * Wd + j - 1] - (E[j - 1].free ? 0 : 1.2), u = dp[(i - 1) * Wd + j] - 1;
       let v = 0, b = 0; if (m > v) { v = m; b = ok ? 1 : 4; } if (l > v) { v = l; b = 2; } if (u > v) { v = u; b = 3; }
+      // the model often writes one word as two (أن رحمن for الرحمن, أنا عمد for أنعمت), or two words as one
+      if (i >= 2 && H[i - 2].length + H[i - 1].length >= 4 && !ok && !same(H[i - 2], E[j - 1].k) && same(H[i - 2] + H[i - 1], E[j - 1].k)) { const t = dp[(i - 2) * Wd + j - 1] + 2.5; if (t > v) { v = t; b = 5; } }
+      // (only when the heard word is not simply the first of the two: يخدعون + إلا differ by one letter)
+      if (j >= 2 && E[j - 1].k2 && !ok && H[i - 1].length >= 4 && !same(H[i - 1], E[j - 2].k) && same(H[i - 1], E[j - 1].k2)) { const t = dp[(i - 1) * Wd + j - 2] + 3.5; if (t > v) { v = t; b = 6; } }
       dp[i * Wd + j] = v; bk[i * Wd + j] = b;
       if (i >= N - 1 && v > best) { best = v; bi = i; bj = j; }
     }
@@ -280,6 +290,8 @@
       if (b === 1) { tok[j - 1] = 'ok'; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i--; j--; }
       else if (b === 4 && edge) { i--; j--; }
       else if (b === 4) { tok[j - 1] = 'wr'; heard[wi] = Hr[i - 1]; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i--; j--; }
+      else if (b === 5) { tok[j - 1] = 'ok'; firstWi = Math.min(firstWi, wi); lastWi = Math.max(lastWi, wi); i -= 2; j--; }
+      else if (b === 6) { tok[j - 1] = tok[j - 2] = 'ok'; firstWi = Math.min(firstWi, E[j - 2].wi); lastWi = Math.max(lastWi, wi); i--; j -= 2; }
       else if (b === 2) { tok[j - 1] = 'ms'; j--; } else i--;
     }
     const status = {};
@@ -314,7 +326,8 @@
         passedCount = res.firstWi > pos && res.firstWi - pos <= 6 && okRun >= 3 ? passedCount + 1 : 0;
         while (pos < n) {
           const g = good[pos] || 0, b = bad[pos] || 0, passed = passedCount >= 2 && pos < res.firstWi;
-          if (g > b || (passed && g >= 1 && g >= b)) { pos++; continue; }
+          // a tie goes to the reciter once a window heard it right (one window may have mis-split the word)
+          if (g > b || (g >= 1 && g >= b)) { pos++; continue; }
           if (b >= 2 || (passed && b >= 1) || (passed && g === 0 && b === 0)) return { pos, stop: { wi: pos, kind: b ? (heardAs[pos] ? 'wr' : 'ms') : 'ms', heard: heardAs[pos] || '' }, frontier: res.frontier };
           break;
         }

@@ -458,7 +458,7 @@ test('Quran model listens: follows a whole page from its windows, no stops', asy
 test('Quran model listens: a real wrong word → stop on it, showing what was heard', async () => {
   const p = await openNative({ unit: 'page', page: 3 });
   const r = await WINDOWS(p, { wrongAt: 40, wrongWord: 'السماوات' });
-  assert.deepStrictEqual([r.spoken, r.stop, r.st[40]], [1, 40, 'wr']);
+  assert.deepStrictEqual([r.spoken, r.stop, r.st[40]], [1, 40, 'wr'], r.log);
   assert.match(r.card, /السماوات/);
   await p.close();
 });
@@ -509,5 +509,37 @@ test('Quran model listens: the real model output for al-Mulk 1–12 (Husary, pho
   }, windows);
   assert.strictEqual(r.spoken, 0, r.log);
   assert.strictEqual(r.pos, r.n);
+  await p.close();
+});
+
+test("Quran model listens: Hamza's own phone (Android 15) — al-Fatiha, real model windows + Google → to the end, no stop", async () => {
+  // what the Quran model heard every 1.5 s on Hamza's phone (from his Copy log), with its mis-splits (أن رحمن for
+  // الرحمن, أنا عمد for أنعمت), a word lost at a window edge, ض heard as ج/د, and Whisper's طسم/يس in the silence
+  const windows = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'fixtures/fatiha-hamza-phone.quran-model-windows.json'), 'utf8'));
+  const p = await openNative({ unit: 'range', surah: 1, from: 1, to: 7 });
+  const r = await p.evaluate(async windows => {
+    delete window.__spoken;
+    const words = phrasesOf(0, __app.passage.length).flat();
+    for (const [x, text] of windows.entries()) {
+      // Google, meanwhile, heard the words up to about where the window ends
+      // (Google streams words live, a little ahead of the model's 8 s windows every 1.5 s)
+      const said = Math.min(words.length, Math.round((x + 1) * words.length / windows.length) + 4);
+      nativeEvent({ type: 'partial', text: words.slice(0, said).join(' ') });   // on his phone Google sent the whole surah as one phrase
+      await new Promise(r => setTimeout(r, 10));
+      nativeEvent({ type: 'window', text, ms: 1100, full: x >= 5 }); await new Promise(r => setTimeout(r, 15));
+    }
+    await new Promise(r => setTimeout(r, 300));
+    return { spoken: __native.spoken.length, pos: __app.pos, n: __app.passage.length, log: (window.__log || []).map(e => e.result).join(' | ') };
+  }, windows);
+  assert.strictEqual(r.spoken, 0, r.log);
+  assert.strictEqual(r.pos, r.n, r.log);
+  await p.close();
+});
+
+test('the right word is spoken as plain Arabic: no Quran-only marks for the phone\'s voice to spell out by name', async () => {
+  const p = await openNative({ unit: 'range', surah: 2, from: 62, to: 62 });
+  const r = await p.evaluate(() => ['مُّصَدِّقٗا', 'وَٱلصَّٰبِـِٔينَ', 'ٱلرَّحۡمَٰنِ', 'عَلَىٰ', '۞إِنَّ', 'ٱلضَّآلِّينَ'].map(w => window.__speakable(w)));
+  for (const w of r) assert.match(w, /^[ء-يً-ْ ]+$/, w);
+  assert.deepStrictEqual(r.slice(2, 4), ['الرَّحْمَانِ', 'عَلَى']);
   await p.close();
 });

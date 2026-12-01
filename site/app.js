@@ -392,7 +392,7 @@
   // Every 1.5 s the app's Quran model says what it heard in the last 8 s; Recite.tracker follows the reciter from those
   // overlapping windows. Before a stop, Google is asked as a second ear: if Google heard that word right, no stop.
   // While windows come in, Google's own judging is off (its words only feed that second ear).
-  let qt = null, lastWindowAt = 0, googleDone = '', googleNow = '';
+  let qt = null, lastWindowAt = 0, googleDone = '', googleNow = '', stuck = 0;
   const winLog = [];
   const quranWanted = () => !!(window.TasmiNative && TasmiNative.setLive && $('quranOn').checked);
   const quranLive = () => Date.now() - lastWindowAt < 4500;
@@ -410,6 +410,17 @@
     for (let i = pos; i < r.pos; i++) mark(i, 'ok');
     const moved = r.pos > pos;
     pos = r.pos;
+    // stuck on a word the model keeps mishearing (or merging with the next one) for 2 windows: if Google heard it
+    // said right, take Google's word for it and move on
+    stuck = moved || r.stop ? 0 : stuck + 1;
+    if (stuck >= 2) {
+      const google = (googleDone + ' ' + googleNow).trim();
+      while (pos < passage.length && Recite.confirm(T, pos, google).said === 'said') {
+        qt.accept(pos); mark(pos, 'ok');
+        addLog({ heard: ev.text, result: `Quran model unsure of ${wordName(pos)} — Google heard it right, moving on` });
+        pos++; stuck = 0;
+      }
+    }
     live = r.frontier >= pos ? { a: pos, frontier: r.frontier } : null;
     if (moved) { hideStop(); if (pos >= passage.length) toastNote('MashaAllah, you reached the end. Tap <b>Finish</b> for your result, or <b>Next</b> for the next part.'); }
     if (r.stop) return quranStop(r.stop, ev.text);
@@ -453,7 +464,18 @@
     say(d.stop);
   }
   function hideStop() { $('stopCard').className = ''; document.body.classList.remove('stopped'); stop = null; }
-  const speakable = t => t.replace(/[ۖ-ۭ]/g, '').replace(/ٱ/g, 'ا');
+  /** the mushaf (Uthmani) spelling as plain Arabic a phone's voice reads as a word: Quran-only marks spelled out by
+   *  name otherwise (مُّصَدِّقٗا → "ميم ضم صاد فتح…"). Keeps the letters and the 8 normal harakat, nothing else. */
+  const speakable = t => String(t)
+    .replace(/ـ/g, '')                                   // tatweel
+    .replace(/ٱ/g, 'ا')                                  // alef wasla
+    .replace(/ۡ/g, 'ْ')                                  // small sukun-head → sukun
+    .replace(/([ىي])ٰ/g, '$1').replace(/ٰ/g, 'ا')         // superscript alef → alef (not after ى: عَلَىٰ)
+    .replace(/[ٗ]/g, 'ً').replace(/[ٞ]/g, 'ٌ').replace(/[ٖ]/g, 'ٍ')   // open tanween marks → tanween
+    .replace(/ٔ/g, 'ء').replace(/ٕ/g, 'ء')               // hamza above / below as a mark → hamza
+    .replace(/[^ء-يً-ْ ]/g, '')      // anything else (waqf signs, small waw/ya, madd…) out
+    .replace(/\s+/g, ' ').trim();
+  if (TEST) window.__speakable = speakable;
   let voices = [];
   const loadVoices = () => { try { voices = speechSynthesis.getVoices() || []; } catch (e) { voices = []; } };
   if (window.speechSynthesis) { loadVoices(); try { speechSynthesis.addEventListener('voiceschanged', loadVoices); } catch (e) {} }
