@@ -364,6 +364,22 @@
     };
   }
 
-  const API = { norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
+  /** cut a runaway repetition the model sometimes produces ("ما كانت ما كانت ما كانت …"): 3+ repeats of 1–4 words
+   *  in a row become one (two in a row stay: هيهات هيهات) */
+  function unloop(text) {
+    let w = String(text || '').trim().split(/\s+/).filter(Boolean);
+    for (let n = 1; n <= 4; n++) {
+      for (let k = 0; k + 3 * n <= w.length; k++) {
+        const g = w.slice(k, k + n).join(' ');
+        if (w.slice(k + n, k + 2 * n).join(' ') === g && w.slice(k + 2 * n, k + 3 * n).join(' ') === g) {
+          let j = k + n; while (j + n <= w.length && w.slice(j, j + n).join(' ') === g) j += n;
+          w = [...w.slice(0, k + n), ...w.slice(j)];
+        }
+      }
+    }
+    return w.join(' ');
+  }
+
+  const API = { unloop, norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Recite = API;
 })(typeof self !== 'undefined' ? self : this);

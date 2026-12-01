@@ -213,7 +213,7 @@ const NATIVE = () => {
     speak(text, rate, id) { n.spoken.push(text); setTimeout(() => ev({ type: 'ttsDone', id }), 50); return true; },
     stopSpeaking() {}, hasArabicVoice() { return true; }, copy() { return true; }, ttsReady() { return true; },
     // the Quran model: n.model() is what it hears in the last seconds (unset = no model on this phone)
-    setLive(on) { n.live = on; },
+    setLive(on) { n.live = on; if (on) n.liveEver = true; },
     setServer(url, token) { n.server = [url, token]; }, testServer() { n.tested = (n.tested || 0) + 1; },
     canVerify() { return !!n.model; }, modelState() { return n.model ? 'ready' : 'missing'; },
     verify(id) { n.asked = (n.asked || 0) + 1; if (n.model) setTimeout(() => ev({ type: 'verified', id, text: n.model(), ms: 300 }), n.modelDelay || 300); return !!n.model; },
@@ -442,7 +442,7 @@ const WINDOWS = async (p, { said, wrongAt, wrongWord }) => p.evaluate(async ({ s
     await wait(60);
   }
   await wait(300);
-  return { spoken: __native.spoken.length, pos: __app.pos, n: __app.passage.length, stop: __app.stop && __app.stop.i, live: __native.live,
+  return { spoken: __native.spoken.length, pos: __app.pos, n: __app.passage.length, stop: __app.stop && __app.stop.i, live: __native.liveEver, liveAtEnd: __native.live,
     st: __app.W.map(w => w.st), log: (window.__log || []).map(e => e.result).join(' | '), card: document.getElementById('scWhy').textContent };
 }, { said, wrongAt, wrongWord });
 
@@ -451,6 +451,7 @@ test('Quran model listens: follows a whole page from its windows, no stops', asy
   const r = await WINDOWS(p, {});
   assert.deepStrictEqual(p.errs, []);
   assert.strictEqual(r.live, true, 'the app was asked for windows');
+  assert.strictEqual(r.liveAtEnd, false, 'and told to rest at the end of the page');
   assert.strictEqual(r.spoken, 0, r.log);
   assert.strictEqual(r.pos, r.n);
   assert.ok(r.st.every(x => x === 'ok'));

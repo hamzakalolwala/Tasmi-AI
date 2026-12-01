@@ -20,6 +20,8 @@ os.environ['HF_HUB_DISABLE_IMPLICIT_TOKEN'] = '1'
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DEFAULT_MODEL = 'naazimsnh02/whisper-large-v3-turbo-ar-quran'
+WINDOW_BYTES = 16000 * 2 * 8                         # the last 8 s are transcribed each time
+sessions, sessions_lock = {}, threading.Lock()
 TOKEN_FILE = os.path.join(os.path.expanduser('~'), '.tasmi-server-token')
 
 
@@ -33,17 +35,32 @@ def lan_ip():
         s.close()
 
 
+def unloop(text):
+    """cut a runaway repetition (the model sometimes loops: "ما كانت ما كانت ما كانت …")"""
+    w = text.split()
+    for n in (1, 2, 3, 4):
+        k = 0
+        while k + 3 * n <= len(w):
+            if w[k:k + n] == w[k + n:k + 2 * n] == w[k + 2 * n:k + 3 * n]:
+                j = k + n
+                while w[j:j + n] == w[k:k + n]: j += n
+                w = w[:k + n] + w[j:]
+            k += 1
+    return ' '.join(w)
+
+
 class Ears:
     """the Quran speech model, loaded once; one request at a time (the GPU is shared)"""
 
-    def __init__(self, name, device=None):
+    def __init__(self, name, device=None, context=10, half=False):
         import torch
         from transformers import WhisperForConditionalGeneration, WhisperProcessor
         self.torch = torch
         if device is None:
             device = 'mps' if torch.backends.mps.is_available() else 'cuda' if torch.cuda.is_available() else 'cpu'
         self.device = device
-        dtype = torch.float16 if device in ('mps', 'cuda') else torch.float32
+        # full precision on Apple GPUs: half precision there can give empty or looping text
+        dtype = torch.float16 if half and device in ('mps', 'cuda') else torch.float32
         try:
             self.proc = WhisperProcessor.from_pretrained(name, token=False)
         except Exception:                                   # some fine-tunes ship without the processor files
@@ -52,26 +69,40 @@ class Ears:
             m = WhisperForConditionalGeneration.from_pretrained(name, dtype=dtype, token=False)
         except TypeError:
             m = WhisperForConditionalGeneration.from_pretrained(name, torch_dtype=dtype, token=False)
+        # the audio is ~8 s, but Whisper pads everything to 30 s: give it a 10 s input instead (its first 500
+        # positions) — the same text, the encoder ~3x faster (measured on the phone model: same accuracy)
+        self.context = context
+        if context and context < 30:
+            pos = context * 50
+            emb = m.model.encoder.embed_positions
+            new = torch.nn.Embedding(pos, emb.weight.shape[1])
+            new.weight.data = emb.weight.data[:pos].clone()
+            m.model.encoder.embed_positions = new
+            m.config.max_source_positions = pos
+            fe = self.proc.feature_extractor
+            fe.chunk_length, fe.n_samples, fe.nb_max_frames = context, context * 16000, context * 100
         self.model = m.to(device).eval()
         tok = self.proc.tokenizer
         # the start of every transcript: Arabic, transcribe, no timestamps (older fine-tunes reject language=…)
         self.prompt = [tok.convert_tokens_to_ids(t) for t in ('<|startoftranscript|>', '<|ar|>', '<|transcribe|>', '<|notimestamps|>')]
         self.dtype, self.name, self.lock = dtype, name, threading.Lock()
-        self.transcribe(b'\x00\x00' * 16000)                # warm up (the first call compiles kernels)
+        self.transcribe(b'\x00\x00' * 16000)              # warm up (the first call compiles kernels)
 
     def transcribe(self, pcm):
         import numpy as np
         audio = np.frombuffer(pcm, dtype='<i2').astype(np.float32) / 32768.0
-        audio = audio[-16000 * 30:]
+        audio = audio[-16000 * (self.context or 30):]
+        # ~6 tokens a word, ~3 words a second: room for that, no more (a runaway loop can't take seconds)
+        cap = int(min(220, 30 + len(audio) / 16000 * 18))
         with self.lock:
             feats = self.proc(audio, sampling_rate=16000, return_tensors='pt').input_features.to(self.device, self.dtype)
             with self.torch.no_grad():
                 try:
-                    ids = self.model.generate(feats, language='ar', task='transcribe', max_new_tokens=220)
+                    ids = self.model.generate(feats, language='ar', task='transcribe', max_new_tokens=cap)
                 except ValueError:
                     start = self.torch.tensor([self.prompt], device=self.device)
-                    ids = self.model.generate(feats, decoder_input_ids=start, max_new_tokens=220)
-            return self.proc.batch_decode(ids, skip_special_tokens=True)[0].strip()
+                    ids = self.model.generate(feats, decoder_input_ids=start, max_new_tokens=cap)
+            return unloop(self.proc.batch_decode(ids, skip_special_tokens=True)[0].strip())
 
 
 def main():
@@ -79,6 +110,8 @@ def main():
     ap.add_argument('--model', default=os.environ.get('TASMI_MODEL', DEFAULT_MODEL))
     ap.add_argument('--port', type=int, default=8765)
     ap.add_argument('--device', default=None, help='mps / cuda / cpu (default: the fastest available)')
+    ap.add_argument('--context', type=int, default=10, help='seconds of audio the model takes in (Whisper: 30; 10 is ~3x faster)')
+    ap.add_argument('--half', action='store_true', help='half precision on the GPU (faster, but can give empty text on Apple GPUs)')
     ap.add_argument('--token', default=None, help='the secret the phone sends (default: made once, kept in ~/.tasmi-server-token)')
     a = ap.parse_args()
 
@@ -93,8 +126,9 @@ def main():
 
     print(f'Loading {a.model} …', flush=True)
     t0 = time.time()
-    ears = Ears(a.model, a.device)
-    print(f'Ready on {ears.device} in {time.time() - t0:.0f} s.', flush=True)
+    ears = Ears(a.model, a.device, a.context, a.half)
+    t1 = time.time(); ears.transcribe(b'\x00\x01' * 16000 * 8); per = time.time() - t1
+    print(f'Ready on {ears.device} ({"Apple GPU" if ears.device == "mps" else ears.device}) in {time.time() - t0:.0f} s — one 8 s check takes {per:.2f} s here.', flush=True)
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code, obj):
@@ -118,12 +152,24 @@ def main():
             if n <= 0 or n > 16000 * 2 * 31:
                 return self._send(400, {'error': 'send 16 kHz 16-bit mono PCM, at most 30 s'})
             pcm = self.rfile.read(n)
+            # a session keeps the last 8 s here, so the phone only sends what is new since its last call
+            sid, append = self.headers.get('X-Tasmi-Session', ''), self.headers.get('X-Tasmi-Append') == '1'
+            if sid:
+                with sessions_lock:
+                    if append and sid not in sessions:
+                        return self._send(409, {'error': 'unknown session: send the whole window'})
+                    buf = (sessions.get(sid, b'') if append else b'') + pcm
+                    buf = buf[-WINDOW_BYTES:]
+                    sessions[sid] = buf
+                    while len(sessions) > 8: sessions.pop(next(iter(sessions)))
+                pcm = buf
             t0 = time.time()
             try:
                 text = ears.transcribe(pcm)
             except Exception as e:
                 return self._send(500, {'error': str(e)})
-            self._send(200, {'text': text, 'ms': int((time.time() - t0) * 1000), 'model': ears.name})
+            self._send(200, {'text': text, 'ms': int((time.time() - t0) * 1000), 'model': ears.name,
+                             'sec': round(len(pcm) / 32000, 2), 'full': len(pcm) >= WINDOW_BYTES * 0.98})
 
         def log_message(self, fmt, *args):
             pass                                           # quiet: one request a second

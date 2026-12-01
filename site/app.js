@@ -407,6 +407,7 @@
     // basmala / isti'adha before the passage are not part of it (in al-Fatiha the basmala is ayah 1)
     let fatiha = false;
     for (let i = Math.max(0, pos - 8); i <= Math.min(pos, passage.length - 1); i++) { const x = S[passage[i][0]]; if (x.sn === 1 && x.an <= 2) fatiha = true; }
+    ev.text = Recite.unloop(ev.text);
     const text = fatiha ? ev.text : Recite.withoutPreamble(ev.text);
     const before = pos;
     const r = qt.feed(pos, Recite.prep(text), !!ev.full);
@@ -445,6 +446,7 @@
     let f = pos - 1; while (f + 1 < passage.length && f + 1 <= r.frontier && r.status && r.status[f + 1] === 'ok') f++;
     live = f >= pos ? { a: pos, frontier: f } : null;
     modelHeard = ev.text;
+    if (moved && pos >= passage.length) { try { TasmiNative.setLive(false); } catch (e) {} }   // done: the model can rest
     if (moved) { hideStop(); if (pos >= passage.length) toastNote('MashaAllah, you reached the end. Tap <b>Finish</b> for your result, or <b>Next</b> for the next part.'); }
     if (r.stop) return quranStop(r.stop, ev.text);
     render();

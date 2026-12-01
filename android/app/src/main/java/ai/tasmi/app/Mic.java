@@ -77,6 +77,25 @@ final class Mic {
     /** ms since the reciter's voice was last loud enough to be speech */
     long quietMs() { return lastLoud == 0 ? Long.MAX_VALUE : SystemClock.elapsedRealtime() - lastLoud; }
 
+    /** how many samples have been recorded since start() */
+    long position() { synchronized (ring) { return written / 2; } }
+
+    /** the samples from `from` (a position()) up to now — at most the last 8 s; null if not recording */
+    float[] since(long from) {
+        synchronized (ring) {
+            if (!running) return null;
+            long now = written / 2, start = Math.max(from, Math.max(0, now - (RING / 2 - 1)));
+            if (start >= now) return new float[0];
+            float[] out = new float[(int) (now - start)];
+            for (int i = 0; i < out.length; i++) {
+                long b = 2 * (start + i);
+                int lo = ring[(int) (b % RING)] & 0xff, hi = ring[(int) ((b + 1) % RING)];
+                out[i] = (short) (lo | (hi << 8)) / 32768f;
+            }
+            return out;
+        }
+    }
+
     /** the last `ms` of audio as 16 kHz floats (for the Quran model), or null if not recording */
     float[] recent(int ms) {
         synchronized (ring) {

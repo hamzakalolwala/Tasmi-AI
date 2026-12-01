@@ -76,7 +76,9 @@ final class QuranModel implements AutoCloseable {
                 next = argmax((OnnxTensor) r.get(0), true);
                 keep(r, past, true);
             } finally { r.close(); }
-            for (int step = 0; step < MAX_TOKENS && next != EOT; step++) {
+            // ~6 tokens a word, ~3 words a second: room for that and no more (a runaway loop can't take seconds)
+            int cap = (int) Math.min(MAX_TOKENS, 30 + audio.length / (double) RATE * 18);
+            for (int step = 0; step < cap && next != EOT; step++) {
                 ids.add(next);
                 Map<String, OnnxTensor> in2 = new HashMap<>(past);
                 try (OnnxTensor one = ids(List.of(next))) {

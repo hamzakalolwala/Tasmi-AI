@@ -45,11 +45,13 @@ public class MainActivity extends Activity {
     // the Mac (or any computer) running server/tasmi_server.py: bigger model, its own GPU
     private volatile String serverUrl = "", serverToken = "";
     private volatile long serverDownUntil;
+    // the server keeps the last 8 s of this session: after the first call only the new audio is sent (1 s, not 8)
+    private volatile String session = ""; private volatile long sentUpTo = -1;
     private final java.util.concurrent.ExecutorService net = java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "tasmi-server"));
     private final java.util.concurrent.atomic.AtomicBoolean netBusy = new java.util.concurrent.atomic.AtomicBoolean();
 
     /** POST the audio to the server; null when it can't be reached (then the phone's own model is used) */
-    private JSONObject askServer(float[] audio) {
+    private JSONObject askServer(float[] audio, boolean append) {
         java.net.HttpURLConnection c = null;
         try {
             byte[] pcm = new byte[audio.length * 2];
@@ -62,12 +64,15 @@ public class MainActivity extends Activity {
             c.setRequestMethod("POST"); c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/octet-stream");
             c.setRequestProperty("X-Tasmi-Token", serverToken);
+            c.setRequestProperty("X-Tasmi-Session", session);
+            if (append) c.setRequestProperty("X-Tasmi-Append", "1");
             c.setFixedLengthStreamingMode(pcm.length);
             try (java.io.OutputStream o = c.getOutputStream()) { o.write(pcm); }
             int code = c.getResponseCode();
             java.io.InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
             String body = new String(readAll(in), java.nio.charset.StandardCharsets.UTF_8);
             JSONObject r = new JSONObject(body);
+            if (code == 409) { r.put("resend", true); return r; }       // it doesn't know this session: send the whole window
             if (code != 200) { r.put("error", "server: " + r.optString("error", "HTTP " + code)); }
             return r;
         } catch (Exception e) {
@@ -89,14 +94,20 @@ public class MainActivity extends Activity {
         if (!live || !listener.listening()) return;
         boolean useServer = !serverUrl.isEmpty() && android.os.SystemClock.elapsedRealtime() > serverDownUntil;
         if (useServer) {
-            float[] audio = netBusy.get() ? null : listener.recentAudio(8000);
-            if (audio == null || audio.length <= Mic.RATE / 2) { ui.postDelayed(liveTick, 150); return; }
+            if (netBusy.get()) { ui.postDelayed(liveTick, 150); return; }
+            long at = listener.audioPosition();
+            // only what is new since the last call (the mic restarted, or nothing sent yet: the whole window)
+            final boolean append = at >= 0 && sentUpTo >= 0 && sentUpTo <= at && at - sentUpTo < Mic.RATE * 6;
+            float[] audio = append ? listener.audioSince(sentUpTo) : listener.recentAudio(8000);
+            if (audio == null || (!append && audio.length <= Mic.RATE / 2) || (append && audio.length < Mic.RATE / 4)) { ui.postDelayed(liveTick, 150); return; }
             netBusy.set(true);
             liveStartedAt = android.os.SystemClock.elapsedRealtime();
-            final boolean fullS = audio.length >= Mic.RATE * 8 * 98 / 100;
-            final long started = liveStartedAt;
+            final long started = liveStartedAt, upTo = at;
             net.execute(() -> {
-                JSONObject r = askServer(audio);
+                JSONObject r = askServer(audio, append);
+                if (r != null && r.optBoolean("resend")) r = askServer(listener.recentAudio(8000) == null ? audio : listener.recentAudio(8000), false);
+                sentUpTo = r != null && !r.has("error") ? upTo : -1;
+                final boolean fullS = r != null && r.optBoolean("full");
                 long took = android.os.SystemClock.elapsedRealtime() - started;
                 try {
                     if (r == null || r.has("error")) {
@@ -108,7 +119,7 @@ public class MainActivity extends Activity {
                         JSONObject o = new JSONObject();
                         o.put("type", "window"); o.put("text", r.optString("text")); o.put("ms", took); o.put("full", fullS);
                         o.put("via", "server"); o.put("serverMs", r.optInt("ms")); o.put("model", r.optString("model"));
-                        o.put("sec", audio.length / (double) Mic.RATE);
+                        o.put("sec", r.optDouble("sec")); o.put("sent", audio.length / (double) Mic.RATE);
                         sendJson(o);
                     }
                 } catch (Exception ignored) { }
@@ -226,7 +237,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void setLive(boolean on) { runOnUiThread(() -> { live = on; if (on) scheduleLive(); }); }
         /** the Mac server: "" to use the phone's own model */
         @JavascriptInterface public void setServer(String url, String token) {
-            serverUrl = url == null ? "" : url.trim(); serverToken = token == null ? "" : token.trim(); serverDownUntil = 0;
+            // (a phone keyboard may write "Http://")
+            serverUrl = url == null ? "" : url.trim().replaceFirst("(?i)^https?://", url.trim().toLowerCase().startsWith("https") ? "https://" : "http://");
+            serverToken = token == null ? "" : token.trim(); serverDownUntil = 0;
+            session = Long.toHexString(new java.util.Random().nextLong()); sentUpTo = -1;
         }
         /** is the server there? answered with a "server" event */
         @JavascriptInterface public void testServer() {

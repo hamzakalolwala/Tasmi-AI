@@ -132,6 +132,9 @@ final class Listener {
 
     /** the last `ms` of the reciter's audio, when the app records the mic itself (STREAM mode); else null */
     float[] recentAudio(int ms) { return want && mode == STREAM ? mic.recent(ms) : null; }
+    /** for sending only what is new: the mic's position, and the audio since a position (STREAM mode only) */
+    long audioPosition() { return want && mode == STREAM ? mic.position() : -1; }
+    float[] audioSince(long from) { return want && mode == STREAM ? mic.since(from) : null; }
 
     private void destroy() {
         if (sr != null) {

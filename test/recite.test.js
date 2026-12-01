@@ -218,3 +218,10 @@ test('makharij: a word matched only by sound-alike letters is its own kind of sl
   assert.strictEqual(R.sameSound(R.norm('والسابعين'), R.norm('والصابئين')), true);
   assert.strictEqual(R.sameSpelling(R.norm('والسابعين'), R.norm('والصابئين')), false);
 });
+
+test('a runaway repetition from the model is cut, real repeats stay', () => {
+  assert.strictEqual(R.unloop('ما كانت ما كانت ما كانت ما كانت'), 'ما كانت');
+  assert.strictEqual(R.unloop('فقد ضره سبيله سبيلهم سبيلهم سبيلهم سبيلهم'), 'فقد ضره سبيله سبيلهم');
+  assert.strictEqual(R.unloop('هيهات هيهات لما توعدون'), 'هيهات هيهات لما توعدون');
+  assert.strictEqual(R.unloop('كلا سوف تعلمون ثم كلا سوف تعلمون'), 'كلا سوف تعلمون ثم كلا سوف تعلمون');
+});
