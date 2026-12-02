@@ -121,7 +121,9 @@ sessions (X-Tasmi-Session/X-Tasmi-Append): the server keeps the last 8 s, the ph
 Google rescue confirms the last word). From Hamza's 2nd Mac log: one check took 3.9 s on the Mac, the next timed out and
 the phone model listened for 35 s → read timeout 6 s, retry the Mac after 3/6/12/20 s (failures in a row); the server
 answers 503 instead of queueing a check the phone gave up on, prints slow checks, returns '' for silence (last 3 s quiet);
-Whisper's silence phantoms (ترجمة نانسي قنقر…) are cut in the server and in Recite.unloop. The phone model also got a shorter context
+Whisper's silence phantoms (ترجمة نانسي قنقر…) are cut in the server and in Recite.unloop. 3rd Mac log: many checks took 4.5 s — the model looped to the token
+cap (unloop hid it) → `looping()` StoppingCriteria stops when the last 2–30 tokens repeat 3× (measured 4.8 → 2.5 s,
+same text otherwise). The phone model also got a shorter context
 (10 s encoder input) test: same accuracy, ~2× faster — not shipped yet.
 
 ## Deploy

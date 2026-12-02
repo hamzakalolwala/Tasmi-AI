@@ -53,12 +53,25 @@ def unloop(text):
     return ' '.join(w)
 
 
+def looping(ids, n0):
+    """the generated tokens (after the first n0) end in the same 2–30 tokens three times in a row: the model is stuck
+    repeating itself and would go on until the token cap (that took 4.5 s instead of 1.5 s on Hamza's Mac). unloop()
+    keeps one copy, so stopping here loses nothing."""
+    t = ids[n0:]
+    for n in range(2, min(30, len(t) // 3) + 1):
+        if t[-n:] == t[-2 * n:-n] == t[-3 * n:-2 * n]:
+            return True
+    return False
+
+
 class Ears:
     """the Quran speech model, loaded once; one request at a time (the GPU is shared)"""
 
     def __init__(self, name, device=None, context=10, half=False):
         import torch
         from transformers import WhisperForConditionalGeneration, WhisperProcessor
+        from transformers.utils import logging as hf_logging
+        hf_logging.set_verbosity_error()                    # no warning on every request
         self.torch = torch
         if device is None:
             device = 'mps' if torch.backends.mps.is_available() else 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -90,6 +103,15 @@ class Ears:
         # the start of every transcript: Arabic, transcribe, no timestamps (older fine-tunes reject language=…)
         self.prompt = [tok.convert_tokens_to_ids(t) for t in ('<|startoftranscript|>', '<|ar|>', '<|transcribe|>', '<|notimestamps|>')]
         self.dtype, self.name, self.lock = dtype, name, threading.Lock()
+        from transformers import StoppingCriteria, StoppingCriteriaList
+
+        class StopLoop(StoppingCriteria):
+            def __init__(self): self.n0 = None
+            def __call__(self, input_ids, scores, **kw):
+                rows = input_ids.tolist()
+                if self.n0 is None: self.n0 = len(rows[0]) - 1
+                return torch.tensor([looping(r, self.n0) for r in rows], dtype=torch.bool, device=input_ids.device)
+        self.stops = lambda: StoppingCriteriaList([StopLoop()])
         self.transcribe(b'\x00\x00' * 16000)              # warm up (the first call compiles kernels)
 
     def transcribe(self, pcm):
@@ -105,10 +127,10 @@ class Ears:
             feats = self.proc(audio, sampling_rate=16000, return_tensors='pt').input_features.to(self.device, self.dtype)
             with self.torch.no_grad():
                 try:
-                    ids = self.model.generate(feats, language='ar', task='transcribe', max_new_tokens=cap)
+                    ids = self.model.generate(feats, language='ar', task='transcribe', max_new_tokens=cap, stopping_criteria=self.stops())
                 except ValueError:
                     start = self.torch.tensor([self.prompt], device=self.device)
-                    ids = self.model.generate(feats, decoder_input_ids=start, max_new_tokens=cap)
+                    ids = self.model.generate(feats, decoder_input_ids=start, max_new_tokens=cap, stopping_criteria=self.stops())
             text = self.proc.batch_decode(ids, skip_special_tokens=True)[0].strip()
             return unloop(PHANTOM.sub(' ', text)).strip()
 

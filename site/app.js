@@ -439,7 +439,7 @@
       // (never for a word any window heard wrong: Google would just write the real ayah over the reciter's mistake)
       for (let n = 0; n < 2 && pos < passage.length && (pos < r.frontier || pos === passage.length - 1) && qt.votes(pos).bad === 0 && Recite.confirm(T, pos, google).said === 'said'; n++) {
         qt.accept(pos); mark(pos, 'ok');
-        addLog({ heard: ev.text, note: 'Google heard: ' + google.split(/\s+/).slice(-12).join(' '), result: `Quran model unsure of ${wordName(pos)} — Google heard it right, moving on` });
+        addLog({ heard: ev.text, note: 'Google heard: ' + google.split(/\s+/).slice(-12).join(' '), result: `✓ ${wordName(pos)} counted right — the Quran model heard it unclearly, Google heard it right` });
         pos++; stuck = 0;
       }
     }
