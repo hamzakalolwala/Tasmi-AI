@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
     // the Mac (or any computer) running server/tasmi_server.py: bigger model, its own GPU
     private volatile String serverUrl = "", serverToken = "";
     private volatile long serverDownUntil;
+    private volatile int serverMisses;                  // failures in a row: wait 3, 6, 12, 20 s before trying again
     // the server keeps the last 8 s of this session: after the first call only the new audio is sent (1 s, not 8)
     private volatile String session = ""; private volatile long sentUpTo = -1;
     private final java.util.concurrent.ExecutorService net = java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "tasmi-server"));
@@ -60,7 +61,7 @@ public class MainActivity extends Activity {
                 pcm[2 * i] = (byte) v; pcm[2 * i + 1] = (byte) (v >> 8);
             }
             c = (java.net.HttpURLConnection) new java.net.URL(serverUrl.replaceAll("/+$", "") + "/transcribe").openConnection();
-            c.setConnectTimeout(1500); c.setReadTimeout(4000);
+            c.setConnectTimeout(1500); c.setReadTimeout(6000);   // a slow check now and then still counts
             c.setRequestMethod("POST"); c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/octet-stream");
             c.setRequestProperty("X-Tasmi-Token", serverToken);
@@ -111,11 +112,14 @@ public class MainActivity extends Activity {
                 long took = android.os.SystemClock.elapsedRealtime() - started;
                 try {
                     if (r == null || r.has("error")) {
-                        // can't reach it: the phone's own model for the next 15 s
-                        serverDownUntil = android.os.SystemClock.elapsedRealtime() + 15_000;
+                        // can't reach it: the phone's own model meanwhile, then try again soon (one slow check
+                        // on the Mac used to cost 15 s and more of the weaker phone model)
+                        serverMisses++;
+                        serverDownUntil = android.os.SystemClock.elapsedRealtime() + Math.min(20_000, 3_000L << Math.min(3, serverMisses - 1));
                         JSONObject o = new JSONObject(); o.put("type", "server"); o.put("ok", false);
                         o.put("error", r == null ? "no answer from " + serverUrl : r.optString("error")); sendJson(o);
                     } else {
+                        serverMisses = 0;
                         JSONObject o = new JSONObject();
                         o.put("type", "window"); o.put("text", r.optString("text")); o.put("ms", took); o.put("full", fullS);
                         o.put("via", "server"); o.put("serverMs", r.optInt("ms")); o.put("model", r.optString("model"));
@@ -239,7 +243,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void setServer(String url, String token) {
             // (a phone keyboard may write "Http://")
             serverUrl = url == null ? "" : url.trim().replaceFirst("(?i)^https?://", url.trim().toLowerCase().startsWith("https") ? "https://" : "http://");
-            serverToken = token == null ? "" : token.trim(); serverDownUntil = 0;
+            serverToken = token == null ? "" : token.trim(); serverDownUntil = 0; serverMisses = 0;
             session = Long.toHexString(new java.util.Random().nextLong()); sentUpTo = -1;
         }
         /** is the server there? answered with a "server" event */

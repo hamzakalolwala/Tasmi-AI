@@ -117,7 +117,11 @@ tracker, makharij etc. are unchanged. Cleartext http allowed (home Wi-Fi). From 
 and empty text (fp16 on MPS), 0.6 s to upload 8 s of audio → server now full precision by default (--half to opt in),
 10 s encoder input (--context; positions sliced), token cap by audio length + `unloop` (also Recite.unloop in the app);
 sessions (X-Tasmi-Session/X-Tasmi-Append): the server keeps the last 8 s, the phone sends only the new audio
-(Mic.position/since; 409 → whole window again). Windows stop at the end of the passage (setLive(false)). The phone model also got a shorter context
+(Mic.position/since; 409 → whole window again). Windows stop at the end of the passage (setLive(false), also when the
+Google rescue confirms the last word). From Hamza's 2nd Mac log: one check took 3.9 s on the Mac, the next timed out and
+the phone model listened for 35 s → read timeout 6 s, retry the Mac after 3/6/12/20 s (failures in a row); the server
+answers 503 instead of queueing a check the phone gave up on, prints slow checks, returns '' for silence (last 3 s quiet);
+Whisper's silence phantoms (ترجمة نانسي قنقر…) are cut in the server and in Recite.unloop. The phone model also got a shorter context
 (10 s encoder input) test: same accuracy, ~2× faster — not shipped yet.
 
 ## Deploy

@@ -223,5 +223,8 @@ test('a runaway repetition from the model is cut, real repeats stay', () => {
   assert.strictEqual(R.unloop('ما كانت ما كانت ما كانت ما كانت'), 'ما كانت');
   assert.strictEqual(R.unloop('فقد ضره سبيله سبيلهم سبيلهم سبيلهم سبيلهم'), 'فقد ضره سبيله سبيلهم');
   assert.strictEqual(R.unloop('هيهات هيهات لما توعدون'), 'هيهات هيهات لما توعدون');
+  // what Whisper writes over silence (its YouTube subtitles) is dropped
+  assert.strictEqual(R.unloop('ترجمة نانسي قنقر'), '');
+  assert.strictEqual(R.unloop('ولا الضالين اشتركوا في القناة'), 'ولا الضالين');
   assert.strictEqual(R.unloop('كلا سوف تعلمون ثم كلا سوف تعلمون'), 'كلا سوف تعلمون ثم كلا سوف تعلمون');
 });

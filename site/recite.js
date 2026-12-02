@@ -366,8 +366,10 @@
 
   /** cut a runaway repetition the model sometimes produces ("ما كانت ما كانت ما كانت …"): 3+ repeats of 1–4 words
    *  in a row become one (two in a row stay: هيهات هيهات) */
+  // what Whisper writes over silence or noise (from its YouTube subtitles), never Quran
+  const PHANTOM = /ترجمة\s+نانسي\s+قنقر|اشتركوا?\s+في\s+القناة|شكرا\s+(لكم\s+)?(على|ل)\s*المشاهدة|نانسي\s+قنقر|موسيقى|\[.*?\]/g;
   function unloop(text) {
-    let w = String(text || '').trim().split(/\s+/).filter(Boolean);
+    let w = String(text || '').replace(PHANTOM, ' ').trim().split(/\s+/).filter(Boolean);
     for (let n = 1; n <= 4; n++) {
       for (let k = 0; k + 3 * n <= w.length; k++) {
         const g = w.slice(k, k + n).join(' ');

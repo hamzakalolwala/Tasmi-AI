@@ -401,7 +401,8 @@
   function window_(ev) {
     winLog.push({ t: new Date().toLocaleTimeString(), pos, text: ev.text, ms: ev.ms, full: ev.full, error: ev.error, via: ev.via || 'phone', serverMs: ev.serverMs }); if (winLog.length > 120) winLog.shift();
     const ears = ev.via === 'server' ? 'mac' : 'phone';
-    if (ears !== earsWere) { earsWere = ears; addLog({ heard: '', result: ears === 'mac' ? `listening with the Mac server: ${ev.model} (${ev.serverMs} ms on the Mac, ${ev.ms} ms round trip)` : `listening with the phone's own model` }); }
+    if (ears !== earsWere) { earsWere = ears; addLog({ heard: '', result: ears === 'mac' ? `listening with the Mac server: ${ev.model} (${ev.serverMs} ms on the Mac, ${ev.ms} ms round trip${serverFails ? `; back after ${serverFails} failed tr${serverFails > 1 ? 'ies' : 'y'}` : ''})` : `listening with the phone's own model` }); }
+    if (ears === 'mac') serverFails = 0;
     if (muted || !wantListen || mode !== 'mic' || !quranWanted() || ev.error || pos >= passage.length) return;
     if (!qt) qt = Recite.tracker(T, passage.length, { makharij: $('makharijOn').checked });
     // basmala / isti'adha before the passage are not part of it (in al-Fatiha the basmala is ayah 1)
@@ -446,14 +447,16 @@
     let f = pos - 1; while (f + 1 < passage.length && f + 1 <= r.frontier && r.status && r.status[f + 1] === 'ok') f++;
     live = f >= pos ? { a: pos, frontier: f } : null;
     modelHeard = ev.text;
-    if (moved && pos >= passage.length) { try { TasmiNative.setLive(false); } catch (e) {} }   // done: the model can rest
-    if (moved) { hideStop(); if (pos >= passage.length) toastNote('MashaAllah, you reached the end. Tap <b>Finish</b> for your result, or <b>Next</b> for the next part.'); }
+    // (the end may come from a window or from the Google rescue above)
+    const done = before < passage.length && pos >= passage.length;
+    if (done) { try { TasmiNative.setLive(false); } catch (e) {} }   // done: the model can rest
+    if (moved || done) { hideStop(); if (done) toastNote('MashaAllah, you reached the end. Tap <b>Finish</b> for your result, or <b>Next</b> for the next part.'); }
     if (r.stop) return quranStop(r.stop, ev.text);
     render();
   }
   window.__tasmiWindow = window_;
   // ---------- the Mac server (server/tasmi_server.py): a bigger model on a computer, the phone's own as fallback ----------
-  let earsWere = '';
+  let earsWere = '', serverFails = 0;
   function setServer() {
     try { if (window.TasmiNative && TasmiNative.setServer) TasmiNative.setServer($('serverUrl').value.trim(), $('serverToken').value.trim()); } catch (e) {}
   }
@@ -462,6 +465,7 @@
       $('serverState').textContent = ev.ok ? `— ✓ ${ev.model.split('/').pop()} on ${ev.device} (${ev.ms} ms)` : '— ✗';
       return toastNote(ev.ok ? `Mac server works: <b>${esc(ev.model)}</b> on ${esc(ev.device)}, answered in ${ev.ms} ms.` : esc(ev.error || 'No answer') + '. Check the address, that the server is running, and that the phone is on the same Wi-Fi.');
     }
+    if (!ev.ok) serverFails++;
     if (!ev.ok && earsWere !== 'phone') { earsWere = 'phone'; addLog({ heard: '', result: `Mac server not answering (${ev.error}) — the phone's own model for now` }); $('serverState').textContent = '— not answering'; }
   };
   function quranStop(st, modelText) {

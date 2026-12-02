@@ -11,7 +11,7 @@ POST /transcribe   body: 16 kHz mono 16-bit little-endian PCM (at most 30 s); he
                    → {"text": "...", "ms": 312, "model": "..."}
 GET  /health       → {"ok": true, "model": "...", "device": "mps"}   (no token needed)
 """
-import argparse, json, os, secrets, socket, sys, threading, time
+import argparse, json, os, re, secrets, socket, sys, threading, time
 
 # these models are public: never send a saved Hugging Face login (an expired one makes every download fail with 401)
 for k in ('HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN'):
@@ -33,6 +33,10 @@ def lan_ip():
         return '127.0.0.1'
     finally:
         s.close()
+
+
+# what Whisper writes over silence or noise (learnt from YouTube subtitles), never Quran
+PHANTOM = re.compile(r'ترجمة\s+نانسي\s+قنقر|اشتركوا?\s+في\s+القناة|شكرا\s+(لكم\s+)?(على|ل)\s*المشاهدة|نانسي\s+قنقر|موسيقى|\[.*?\]')
 
 
 def unloop(text):
@@ -94,6 +98,9 @@ class Ears:
         audio = audio[-16000 * (self.context or 30):]
         # ~6 tokens a word, ~3 words a second: room for that, no more (a runaway loop can't take seconds)
         cap = int(min(220, 30 + len(audio) / 16000 * 18))
+        # silence (the reciter stopped, or finished): nothing to hear — Whisper would make up text ("ترجمة نانسي قنقر")
+        if len(audio) and float(np.sqrt(np.mean(audio[-16000 * 3:] ** 2))) < 0.004 and float(np.abs(audio).max()) < 0.05:
+            return ''
         with self.lock:
             feats = self.proc(audio, sampling_rate=16000, return_tensors='pt').input_features.to(self.device, self.dtype)
             with self.torch.no_grad():
@@ -102,7 +109,8 @@ class Ears:
                 except ValueError:
                     start = self.torch.tensor([self.prompt], device=self.device)
                     ids = self.model.generate(feats, decoder_input_ids=start, max_new_tokens=cap)
-            return unloop(self.proc.batch_decode(ids, skip_special_tokens=True)[0].strip())
+            text = self.proc.batch_decode(ids, skip_special_tokens=True)[0].strip()
+            return unloop(PHANTOM.sub(' ', text)).strip()
 
 
 def main():
@@ -164,11 +172,18 @@ def main():
                     while len(sessions) > 8: sessions.pop(next(iter(sessions)))
                 pcm = buf
             t0 = time.time()
+            if not ears.lock.acquire(timeout=3):
+                # still busy with an earlier check after 3 s: the phone has given up on this one — don't queue it
+                return self._send(503, {'error': 'busy'})
+            ears.lock.release()
             try:
                 text = ears.transcribe(pcm)
             except Exception as e:
                 return self._send(500, {'error': str(e)})
-            self._send(200, {'text': text, 'ms': int((time.time() - t0) * 1000), 'model': ears.name,
+            ms = int((time.time() - t0) * 1000)
+            if ms > 2500:
+                print(f'{time.strftime("%H:%M:%S")}  slow check: {ms} ms (is the Mac busy, hot, or asleep?)', flush=True)
+            self._send(200, {'text': text, 'ms': ms, 'model': ears.name,
                              'sec': round(len(pcm) / 32000, 2), 'full': len(pcm) >= WINDOW_BYTES * 0.98})
 
         def log_message(self, fmt, *args):
