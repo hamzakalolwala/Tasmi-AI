@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Tasmi AI server: the Quran model on a computer (Hamza's Mac mini), for the phone app.
+
+The phone keeps recording and, every second, sends the last ~8 s of audio here; this answers with what the model heard.
+Everything else (following the recitation, mistakes, makharij) stays in the app — it gets better "ears".
+
+    python3 tasmi_server.py                       # best model, port 8765
+    python3 tasmi_server.py --model tarteel-ai/whisper-base-ar-quran --port 8765
+
+POST /transcribe   body: 16 kHz mono 16-bit little-endian PCM (at most 30 s); header X-Tasmi-Token: <token>
+                   → {"text": "...", "ms": 312, "model": "..."}
+GET  /health       → {"ok": true, "model": "...", "device": "mps"}   (no token needed)
+"""
+import argparse, json, os, re, secrets, socket, sys, threading, time
+
+# these models are public: never send a saved Hugging Face login (an expired one makes every download fail with 401)
+for k in ('HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN'):
+    os.environ.pop(k, None)
+os.environ['HF_HUB_DISABLE_IMPLICIT_TOKEN'] = '1'
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+DEFAULT_MODEL = 'naazimsnh02/whisper-large-v3-turbo-ar-quran'
+WINDOW_BYTES = 16000 * 2 * 8                         # the last 8 s are transcribed each time
+sessions, sessions_lock = {}, threading.Lock()
+TOKEN_FILE = os.path.join(os.path.expanduser('~'), '.tasmi-server-token')
+
+
+def lan_ip():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(('10.255.255.255', 1)); return s.getsockname()[0]
+    except Exception:
+        return '127.0.0.1'
+    finally:
+        s.close()
+
+
+# what Whisper writes over silence or noise (learnt from YouTube subtitles), never Quran
+PHANTOM = re.compile(r'ترجمة\s+نانسي\s+قنقر|اشتركوا?\s+في\s+القناة|شكرا\s+(لكم\s+)?(على|ل)\s*المشاهدة|نانسي\s+قنقر|موسيقى|\[.*?\]')
+
+
+def unloop(text):
+    """cut a runaway repetition (the model sometimes loops: "ما كانت ما كانت ما كانت …")"""
+    w = text.split()
+    for n in (1, 2, 3, 4):
+        k = 0
+        while k + 3 * n <= len(w):
+            if w[k:k + n] == w[k + n:k + 2 * n] == w[k + 2 * n:k + 3 * n]:
+                j = k + n
+                while w[j:j + n] == w[k:k + n]: j += n
+                w = w[:k + n] + w[j:]
+            k += 1
+    return ' '.join(w)
+
+
+def looping(ids, n0):
+    """the generated tokens (after the first n0) end in the same 2–30 tokens three times in a row: the model is stuck
+    repeating itself and would go on until the token cap (that took 4.5 s instead of 1.5 s on Hamza's Mac). unloop()
+    keeps one copy, so stopping here loses nothing."""
+    t = ids[n0:]
+    for n in range(2, min(30, len(t) // 3) + 1):
+        if t[-n:] == t[-2 * n:-n] == t[-3 * n:-2 * n]:
+            return True
+    return False
+
+
+class Ears:
+    """the Quran speech model, loaded once; one request at a time (the GPU is shared)"""
+
+    def __init__(self, name, device=None, context=10, half=False):
+        import torch
+        from transformers import WhisperForConditionalGeneration, WhisperProcessor
+        from transformers.utils import logging as hf_logging
+        hf_logging.set_verbosity_error()                    # no warning on every request
+        self.torch = torch
+        if device is None:
+            device = 'mps' if torch.backends.mps.is_available() else 'cuda' if torch.cuda.is_available() else 'cpu'
+        self.device = device
+        # full precision on Apple GPUs: half precision there can give empty or looping text
+        dtype = torch.float16 if half and device in ('mps', 'cuda') else torch.float32
+        try:
+            self.proc = WhisperProcessor.from_pretrained(name, token=False)
+        except Exception:                                   # some fine-tunes ship without the processor files
+            self.proc = WhisperProcessor.from_pretrained('openai/whisper-large-v3-turbo', token=False)
+        try:                                                # (the argument was renamed between transformers versions)
+            m = WhisperForConditionalGeneration.from_pretrained(name, dtype=dtype, token=False)
+        except TypeError:
+            m = WhisperForConditionalGeneration.from_pretrained(name, torch_dtype=dtype, token=False)
+        # the audio is ~8 s, but Whisper pads everything to 30 s: give it a 10 s input instead (its first 500
+        # positions) — the same text, the encoder ~3x faster (measured on the phone model: same accuracy)
+        self.context = context
+        if context and context < 30:
+            pos = context * 50
+            emb = m.model.encoder.embed_positions
+            new = torch.nn.Embedding(pos, emb.weight.shape[1])
+            new.weight.data = emb.weight.data[:pos].clone()
+            m.model.encoder.embed_positions = new
+            m.config.max_source_positions = pos
+            fe = self.proc.feature_extractor
+            fe.chunk_length, fe.n_samples, fe.nb_max_frames = context, context * 16000, context * 100
+        self.model = m.to(device).eval()
+        tok = self.proc.tokenizer
+        # the start of every transcript: Arabic, transcribe, no timestamps (older fine-tunes reject language=…)
+        self.prompt = [tok.convert_tokens_to_ids(t) for t in ('<|startoftranscript|>', '<|ar|>', '<|transcribe|>', '<|notimestamps|>')]
+        self.dtype, self.name, self.lock = dtype, name, threading.Lock()
+        from transformers import StoppingCriteria, StoppingCriteriaList
+
+        class StopLoop(StoppingCriteria):
+            def __init__(self): self.n0 = None
+            def __call__(self, input_ids, scores, **kw):
+                rows = input_ids.tolist()
+                if self.n0 is None: self.n0 = len(rows[0]) - 1
+                return torch.tensor([looping(r, self.n0) for r in rows], dtype=torch.bool, device=input_ids.device)
+        self.stops = lambda: StoppingCriteriaList([StopLoop()])
+        self.transcribe(b'\x00\x00' * 16000)              # warm up (the first call compiles kernels)
+
+    def transcribe(self, pcm):
+        import numpy as np
+        audio = np.frombuffer(pcm, dtype='<i2').astype(np.float32) / 32768.0
+        audio = audio[-16000 * (self.context or 30):]
+        # ~6 tokens a word, ~3 words a second: room for that, no more (a runaway loop can't take seconds)
+        cap = int(min(220, 30 + len(audio) / 16000 * 18))
+        # silence (the reciter stopped, or finished): nothing to hear — Whisper would make up text ("ترجمة نانسي قنقر")
+        if len(audio) and float(np.sqrt(np.mean(audio[-16000 * 3:] ** 2))) < 0.004 and float(np.abs(audio).max()) < 0.05:
+            return ''
+        with self.lock:
+            feats = self.proc(audio, sampling_rate=16000, return_tensors='pt').input_features.to(self.device, self.dtype)
+            with self.torch.no_grad():
+                try:
+                    ids = self.model.generate(feats, language='ar', task='transcribe', max_new_tokens=cap, stopping_criteria=self.stops())
+                except ValueError:
+                    start = self.torch.tensor([self.prompt], device=self.device)
+                    ids = self.model.generate(feats, decoder_input_ids=start, max_new_tokens=cap, stopping_criteria=self.stops())
+            text = self.proc.batch_decode(ids, skip_special_tokens=True)[0].strip()
+            return unloop(PHANTOM.sub(' ', text)).strip()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--model', default=os.environ.get('TASMI_MODEL', DEFAULT_MODEL))
+    ap.add_argument('--port', type=int, default=8765)
+    ap.add_argument('--device', default=None, help='mps / cuda / cpu (default: the fastest available)')
+    ap.add_argument('--context', type=int, default=10, help='seconds of audio the model takes in (Whisper: 30; 10 is ~3x faster)')
+    ap.add_argument('--half', action='store_true', help='half precision on the GPU (faster, but can give empty text on Apple GPUs)')
+    ap.add_argument('--token', default=None, help='the secret the phone sends (default: made once, kept in ~/.tasmi-server-token)')
+    a = ap.parse_args()
+
+    token = a.token
+    if not token:
+        if os.path.exists(TOKEN_FILE):
+            token = open(TOKEN_FILE).read().strip()
+        else:
+            token = secrets.token_hex(4)                   # short: it is typed into the phone once
+            with open(TOKEN_FILE, 'w') as f: f.write(token)
+            os.chmod(TOKEN_FILE, 0o600)
+
+    print(f'Loading {a.model} …', flush=True)
+    t0 = time.time()
+    ears = Ears(a.model, a.device, a.context, a.half)
+    t1 = time.time(); ears.transcribe(b'\x00\x01' * 16000 * 8); per = time.time() - t1
+    print(f'Ready on {ears.device} ({"Apple GPU" if ears.device == "mps" else ears.device}) in {time.time() - t0:.0f} s — one 8 s check takes {per:.2f} s here.', flush=True)
+
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, code, obj):
+            body = json.dumps(obj, ensure_ascii=False).encode()
+            self.send_response(code)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path.startswith('/health'):
+                return self._send(200, {'ok': True, 'model': ears.name, 'device': ears.device})
+            self._send(404, {'error': 'not found'})
+
+        def do_POST(self):
+            if not self.path.startswith('/transcribe'):
+                return self._send(404, {'error': 'not found'})
+            if not secrets.compare_digest(self.headers.get('X-Tasmi-Token', ''), token):
+                return self._send(403, {'error': 'wrong token'})
+            n = int(self.headers.get('Content-Length') or 0)
+            if n <= 0 or n > 16000 * 2 * 31:
+                return self._send(400, {'error': 'send 16 kHz 16-bit mono PCM, at most 30 s'})
+            pcm = self.rfile.read(n)
+            # a session keeps the last 8 s here, so the phone only sends what is new since its last call
+            sid, append = self.headers.get('X-Tasmi-Session', ''), self.headers.get('X-Tasmi-Append') == '1'
+            if sid:
+                with sessions_lock:
+                    if append and sid not in sessions:
+                        return self._send(409, {'error': 'unknown session: send the whole window'})
+                    buf = (sessions.get(sid, b'') if append else b'') + pcm
+                    buf = buf[-WINDOW_BYTES:]
+                    sessions[sid] = buf
+                    while len(sessions) > 8: sessions.pop(next(iter(sessions)))
+                pcm = buf
+            t0 = time.time()
+            if not ears.lock.acquire(timeout=3):
+                # still busy with an earlier check after 3 s: the phone has given up on this one — don't queue it
+                return self._send(503, {'error': 'busy'})
+            ears.lock.release()
+            try:
+                text = ears.transcribe(pcm)
+            except Exception as e:
+                return self._send(500, {'error': str(e)})
+            ms = int((time.time() - t0) * 1000)
+            if ms > 2500:
+                print(f'{time.strftime("%H:%M:%S")}  slow check: {ms} ms (is the Mac busy, hot, or asleep?)', flush=True)
+            self._send(200, {'text': text, 'ms': ms, 'model': ears.name,
+                             'sec': round(len(pcm) / 32000, 2), 'full': len(pcm) >= WINDOW_BYTES * 0.98})
+
+        def log_message(self, fmt, *args):
+            pass                                           # quiet: one request a second
+
+    srv = ThreadingHTTPServer(('0.0.0.0', a.port), Handler)
+    ip = lan_ip()
+    print('\n  In the Tasmi AI app → "Mac server", enter:')
+    print(f'     Address:  http://{ip}:{a.port}')
+    print(f'     Token:    {token}')
+    print('\n  (phone and Mac on the same Wi-Fi; keep this window open — Ctrl+C stops it)\n', flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == '__main__':
+    main()
