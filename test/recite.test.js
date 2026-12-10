@@ -228,3 +228,19 @@ test('a runaway repetition from the model is cut, real repeats stay', () => {
   assert.strictEqual(R.unloop('ولا الضالين اشتركوا في القناة'), 'ولا الضالين');
   assert.strictEqual(R.unloop('كلا سوف تعلمون ثم كلا سوف تعلمون'), 'كلا سوف تعلمون ثم كلا سوف تعلمون');
 });
+
+test('a wrong word heard differently each time is a mishearing; the same each time is a slip', () => {
+  assert.ok(R.consistent(['نَسْتَأُونَ', 'نَسْتَءُونَ']));
+  assert.ok(!R.consistent(['يَحْبِي', 'يَحْت']));
+  assert.ok(!R.consistent(['يحبي', 'يحزي']));            // short words must agree exactly
+  assert.ok(!R.consistent(['وَعُمِيكَ']));
+  const P = passageOf(112, 1, 4);
+  const qt = R.tracker(P.T, P.passage.length, {});
+  let pos = qt.feed(0, R.prep('قل هو الله احد الله الصمد'), false).pos;
+  const r = qt.feed(pos, R.prep('الله الصمد لم يكتب ولم يولد ولم يكن له كفوا'), false);
+  assert.ok(r.stop, 'stops on the wrong word');
+  assert.deepStrictEqual(qt.readings(r.stop.wi), ['يكتب']);
+  assert.ok(qt.doubt(r.stop.wi)); assert.ok(!qt.doubt(r.stop.wi), 'only once');
+  assert.strictEqual(qt.votes(r.stop.wi).bad, 1, 'one more window has to hear it wrong');
+  qt.forget(0); assert.deepStrictEqual(qt.readings(r.stop.wi), []);
+});

@@ -322,15 +322,22 @@
    *  words, twice) is decided on its votes, a tie going to the reciter. Only windows continuing from pos vote.
    *  feed(pos, words, cutStart) → {pos: new pos, stop: {wi, kind} | null, frontier} */
   function tracker(T, n, opts) {
-    let good = {}, bad = {}, passedCount = 0, lastFirst = -1; const heardAs = {}, kindAs = {};
+    let good = {}, bad = {}, passedCount = 0, lastFirst = -1; const heardAs = {}, kindAs = {}, readings = {}, doubted = {};
     return {
       reset() { good = {}; bad = {}; passedCount = 0; },
       /** the reciter is past this word (accepted, or corrected) */
       accept(wi) { good[wi] = 99; bad[wi] = 0; },
       /** what the windows said about this word so far */
       votes(wi) { return { good: good[wi] || 0, bad: bad[wi] || 0 }; },
+      /** every wrong word the windows heard in its place (one per window) */
+      readings(wi) { return (readings[wi] || []).slice(); },
+      /** not sure yet: one more window has to hear it wrong before it stops (once per word) */
+      doubt(wi) { if (doubted[wi]) return false; doubted[wi] = true; bad[wi] = Math.min(bad[wi] || 0, 1); return true; },
       /** forget the votes from here on (after a correction: the reciter says it again) */
-      forget(from) { for (const k of Object.keys(good)) if (+k >= from) delete good[k]; for (const k of Object.keys(bad)) if (+k >= from) delete bad[k]; passedCount = 0; },
+      forget(from) {
+        for (const o of [good, bad, readings, doubted]) for (const k of Object.keys(o)) if (+k >= from) delete o[k];
+        passedCount = 0;
+      },
       feed(pos, H, cutStart) {
         const res = track(T, pos, H, cutStart, opts);
         if (!res) return { pos, stop: null, frontier: pos - 1, quality: 0 };
@@ -343,7 +350,8 @@
           else if (okAfter(wi) && (wi > pos || res.overlap)) {
             // clear evidence — 3+ right words heard after it in this window — counts twice: stop now, not a window later
             const after = Object.entries(res.status).filter(([x, s2]) => +x > wi && s2 === 'ok').length;
-            bad[wi] = (bad[wi] || 0) + (after >= 3 ? 2 : 1); if (res.heard[wi]) heardAs[wi] = res.heard[wi]; kindAs[wi] = st;
+            bad[wi] = (bad[wi] || 0) + (after >= 3 ? 2 : 1); kindAs[wi] = st;
+            if (res.heard[wi]) { heardAs[wi] = res.heard[wi]; (readings[wi] = readings[wi] || []).push(res.heard[wi]); }
           }
         }
         const okRun = Object.entries(res.status).filter(([x, st]) => +x >= res.firstWi && st === 'ok').length;
@@ -382,6 +390,16 @@
     return w.join(' ');
   }
 
-  const API = { unloop, norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
+  /** a reciter's slip is heard the same way each time; a model mishearing a right word usually comes out different
+   *  each time (يحبي, then يحت, then يحزي for يهدي) — true when two of the readings are the same word */
+  function consistent(rs) {
+    for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
+      const a = norm(rs[i]), b = norm(rs[j]);
+      if (a === b || (Math.min(a.length, b.length) >= 6 && same(a, b))) return true;   // short words: exactly
+    }
+    return false;
+  }
+
+  const API = { consistent, unloop, norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Recite = API;
 })(typeof self !== 'undefined' ? self : this);

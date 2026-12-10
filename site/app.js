@@ -401,7 +401,7 @@
   function window_(ev) {
     winLog.push({ t: new Date().toLocaleTimeString(), pos, text: ev.text, ms: ev.ms, full: ev.full, error: ev.error, via: ev.via || 'phone', serverMs: ev.serverMs }); if (winLog.length > 120) winLog.shift();
     const ears = ev.via === 'server' ? 'mac' : 'phone';
-    if (ears !== earsWere) { earsWere = ears; addLog({ heard: '', result: ears === 'mac' ? `listening with the Mac server: ${ev.model} (${ev.serverMs} ms on the Mac, ${ev.ms} ms round trip${serverFails ? `; back after ${serverFails} failed tr${serverFails > 1 ? 'ies' : 'y'}` : ''})` : `listening with the phone's own model` }); }
+    if (ears !== earsWere) { earsWere = ears; addLog({ heard: '', result: ears === 'mac' ? `listening with the Mac server: ${ev.model} (${ev.serverMs} ms on the Mac, ${ev.ms} ms round trip${serverFails ? `; back after ${serverFails} failed tr${serverFails > 1 ? 'ies' : 'y'}` : ''})` : `listening with the phone's own model${$('serverUrl').value.trim() ? '' : ' (no Mac server set — Settings → Mac server: the Mac hears much better)'}` }); }
     if (ears === 'mac') serverFails = 0;
     if (muted || !wantListen || mode !== 'mic' || !quranWanted() || ev.error || pos >= passage.length) return;
     if (!qt) qt = Recite.tracker(T, passage.length, { makharij: $('makharijOn').checked });
@@ -472,7 +472,21 @@
     // Google may only say "it was there" for a word the model did not hear at all (a skip: the model may have missed a
     // quiet word). It never overrules a word the model heard wrong, or a makharij slip: Google knows the Quran and
     // writes the real ayah even when the reciter said it wrong (Hamza's test mistakes were all overruled that way).
-    const g = st.kind !== 'ms' ? { said: 'unknown' } : Recite.confirm(T, st.wi, (googleDone + ' ' + googleNow).trim());
+    const google = (googleDone + ' ' + googleNow).trim(), gNote = 'Google heard: ' + google.split(/\s+/).slice(-12).join(' ');
+    // A WRONG word: a real slip is heard the same way in each window (نستأون, نستءون); the model mishearing a right
+    // word comes out different each time (يحبي, يحت, يحزي — Hamza's Baqarah log, all said right). So when Google heard
+    // it right and the model's readings don't agree yet, check one more window before stopping; still disagreeing →
+    // counted right.
+    if (st.kind === 'wr' && !Recite.consistent(qt.readings(st.wi)) && Recite.confirm(T, st.wi, google).said === 'said') {
+      if (qt.doubt(st.wi)) {
+        addLog({ heard: modelText, note: gNote, result: `Quran model heard ${st.heard} for ${wordName(st.wi)}, Google heard it right — checking once more` });
+        return render();
+      }
+      qt.accept(st.wi); mark(st.wi, 'ok'); pos = Math.max(pos, st.wi + 1);
+      addLog({ heard: modelText, note: gNote, result: `✓ ${wordName(st.wi)} counted right — the Quran model heard it differently each time (${qt.readings(st.wi).join(' / ')}), Google heard it right` });
+      return render();
+    }
+    const g = st.kind !== 'ms' ? { said: 'unknown' } : Recite.confirm(T, st.wi, google);
     if (g.said === 'said') {
       qt.accept(st.wi); mark(st.wi, 'ok'); pos = Math.max(pos, st.wi + 1);
       addLog({ heard: modelText, note: 'Google heard: ' + (googleDone + ' ' + googleNow).trim().split(/\s+/).slice(-12).join(' '), result: `Quran model: ${st.kind === 'ms' ? 'skipped' : 'wrong'} ${wordName(st.wi)}${st.heard ? ' (heard ' + st.heard + ')' : ''} — Google heard it right, not stopped` });
