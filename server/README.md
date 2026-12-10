@@ -1,3 +1,20 @@
+# Tasmi AI on a Mac
+
+## On the Mac by itself (no phone)
+
+In Terminal, paste:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/claude/adoring-cray-26ezrk/server/run-on-mac.sh | bash
+```
+
+The first time it installs Python packages and downloads the Quran model (~1.6 GB). Then Chrome opens
+http://localhost:8765 — allow the microphone, choose a page, tap **Start tasmi**. The model runs on the Mac and listens
+through the Mac's own microphone (site/mac.js); Google's recogniser (Chrome) listens alongside as before. Ctrl+C in
+Terminal stops it; run the same line again to update. Nothing is reachable from the network (`--local`).
+
+## The Mac as the phone app's "ears"
+
 # Tasmi AI server — the Quran model on your Mac
 
 The phone keeps recording; every second it sends the last 8 seconds of audio to this server over your Wi-Fi, and the

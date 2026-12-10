@@ -14,6 +14,7 @@
   let SURAHS = [], DIV = null, START = [], S = [], passage = [], T = [], W = [], spans = [];
   let pos = 0, mode = 'mic', listening = false, selfPtr = 0, hints = new Set(), stop = null, unitLabel = '';
   let heardFinal = '', interim = '', live = null, muted = false;
+  const ears_ = () => (window.TasmiNative && TasmiNative.setLive ? TasmiNative : window.TasmiMac) || null;
   const log = [];
   const disp = (ai, k) => S[ai].d[k];
   const wordName = i => passage[i] ? disp(passage[i][0], passage[i][1]) : '';
@@ -260,7 +261,7 @@
   }
   function stopListening() {
     forgetVerdicts(pos);
-    lastWindowAt = 0; try { if (window.TasmiNative && TasmiNative.setLive) TasmiNative.setLive(false); } catch (e) {}
+    lastWindowAt = 0; try { if (ears_()) ears_().setLive(false); } catch (e) {}
     wantListen = false; listening = false; sayToken++; muted = false; pending = null; clearTimeout(pendingT);
     if (L) L.stop(); keepAwake(false);
     live = null; interim = ''; setMain(); render(); status();
@@ -395,9 +396,11 @@
   let qt = null, lastWindowAt = 0, googleDone = '', googleNow = '', stuck = 0, weak = false, modelHeard = '';
   const quality = [], fronts = [];     // how much of each recent window matched the passage; how far they reached
   const winLog = [];
-  const quranWanted = () => !!(window.TasmiNative && TasmiNative.setLive && $('quranOn').checked);
+  // the Quran model's ears: the Android app (phone or Mac server), or — page opened from server/tasmi_server.py on a
+  // computer — that computer itself (mac.js)
+  const quranWanted = () => !!(ears_() && $('quranOn').checked);
   const quranLive = () => Date.now() - lastWindowAt < 4500;
-  function setLive() { try { if (window.TasmiNative && TasmiNative.setLive) TasmiNative.setLive(quranWanted() && wantListen); } catch (e) {} }
+  function setLive() { try { if (ears_()) ears_().setLive(quranWanted() && wantListen); } catch (e) {} }
   function window_(ev) {
     winLog.push({ t: new Date().toLocaleTimeString(), pos, text: ev.text, ms: ev.ms, full: ev.full, error: ev.error, via: ev.via || 'phone', serverMs: ev.serverMs }); if (winLog.length > 120) winLog.shift();
     const ears = ev.via === 'server' ? 'mac' : 'phone';
@@ -449,7 +452,7 @@
     modelHeard = ev.text;
     // (the end may come from a window or from the Google rescue above)
     const done = before < passage.length && pos >= passage.length;
-    if (done) { try { TasmiNative.setLive(false); } catch (e) {} }   // done: the model can rest
+    if (done) { try { ears_().setLive(false); } catch (e) {} }   // done: the model can rest
     if (moved || done) { hideStop(); if (done) toastNote('MashaAllah, you reached the end. Tap <b>Finish</b> for your result, or <b>Next</b> for the next part.'); }
     if (r.stop) return quranStop(r.stop, ev.text);
     render();
@@ -466,6 +469,10 @@
       return toastNote(ev.ok ? `Mac server works: <b>${esc(ev.model)}</b> on ${esc(ev.device)}, answered in ${ev.ms} ms.` : esc(ev.error || 'No answer') + '. Check the address, that the server is running, and that the phone is on the same Wi-Fi.');
     }
     if (!ev.ok) serverFails++;
+    if (!ev.ok && window.TasmiMac && !window.TasmiNative) {
+      if (earsWere !== 'none') { earsWere = 'none'; addLog({ heard: '', result: `Quran model on this computer not answering (${ev.error}) — Google listens meanwhile` }); }
+      return;
+    }
     if (!ev.ok && earsWere !== 'phone') { earsWere = 'phone'; addLog({ heard: '', result: `Mac server not answering (${ev.error}) — the phone's own model for now` }); $('serverState').textContent = '— not answering'; }
   };
   function quranStop(st, modelText) {
@@ -544,9 +551,10 @@
     const word = speakable(wordName(i));
     const my = ++sayToken;
     muted = true; if (L) L.stop(); listening = wantListen;
+    try { if (window.TasmiMac) TasmiMac.pause(true); } catch (e) {}   // the Mac's mic would hear the spoken word
     const resume = () => {
       if (my !== sayToken) return;                    // a newer word is being said, or listening was stopped
-      muted = false;
+      muted = false; try { if (window.TasmiMac) TasmiMac.pause(false); } catch (e) {}
       if (wantListen && mode === 'mic' && document.visibilityState !== 'hidden') { heardFinal = ''; interim = ''; dropN = 0; if (L.start() === false) { wantListen = false; listening = false; note(NOTES.error, true); } else listening = true; }
       else listening = false;
       setMain(); status(); render();

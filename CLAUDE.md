@@ -130,5 +130,15 @@ cap (unloop hid it) → `looping()` StoppingCriteria stops when the last 2–30 
 same text otherwise). The phone model also got a shorter context
 (10 s encoder input) test: same accuracy, ~2× faster — not shipped yet.
 
+MAC ALONE (Hamza: "run the model locally on the Mac, no connection with my phone … a GitHub link"):
+server/run-on-mac.sh (one curl line, see server/README.md) downloads the branch zip (site/ + tasmi_server.py), runs the
+server with `--local` (127.0.0.1 only) and opens Chrome at http://localhost:8765. The server serves site/ at / (files
+inside --site only); requests from 127.0.0.1 need no token. site/mac.js (on localhost, after GET health answers): sets
+html.mac (shows the Quran model switches, hides "Mac server"), defines window.TasmiMac {setLive, pause, modelState}:
+records the mic (getUserMedia → 16 kHz AudioContext → ring), back to back POSTs the new audio (session append) and
+calls __tasmiWindow — the same events as the Android app. app.js `ears_()` = TasmiNative or TasmiMac; say() pauses
+TasmiMac so the spoken word isn't heard as recited. Tested here with Chrome's fake mic playing Husary's Fatiha + tarteel
+base on CPU: every word followed with Google silent; a skipped ayah 3 → "You skipped ٱلرَّحۡمَٰنِ".
+
 ## Deploy
 Copy `site/` to the root of the `gh-pages` branch (delete files no longer in `site/`) and push; Pages rebuilds in ~1 min.

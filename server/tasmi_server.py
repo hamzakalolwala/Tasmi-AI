@@ -10,6 +10,11 @@ Everything else (following the recitation, mistakes, makharij) stays in the app 
 POST /transcribe   body: 16 kHz mono 16-bit little-endian PCM (at most 30 s); header X-Tasmi-Token: <token>
                    → {"text": "...", "ms": 312, "model": "..."}
 GET  /health       → {"ok": true, "model": "...", "device": "mps"}   (no token needed)
+GET  /             → the Tasmi AI page itself (from --site, default ./site): open http://localhost:8765 in Chrome and
+                     the model listens through this computer's own microphone (site/mac.js) — no phone needed.
+                     Requests from this computer itself need no token.
+
+    python3 tasmi_server.py --local               # this computer only: nothing reachable from the network
 """
 import argparse, json, os, re, secrets, socket, sys, threading, time
 
@@ -142,6 +147,8 @@ def main():
     ap.add_argument('--device', default=None, help='mps / cuda / cpu (default: the fastest available)')
     ap.add_argument('--context', type=int, default=10, help='seconds of audio the model takes in (Whisper: 30; 10 is ~3x faster)')
     ap.add_argument('--half', action='store_true', help='half precision on the GPU (faster, but can give empty text on Apple GPUs)')
+    ap.add_argument('--site', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'site'), help='the Tasmi AI page to serve at /')
+    ap.add_argument('--local', action='store_true', help='only this computer (127.0.0.1): no phone, nothing on the network')
     ap.add_argument('--token', default=None, help='the secret the phone sends (default: made once, kept in ~/.tasmi-server-token)')
     a = ap.parse_args()
 
@@ -171,12 +178,25 @@ def main():
         def do_GET(self):
             if self.path.startswith('/health'):
                 return self._send(200, {'ok': True, 'model': ears.name, 'device': ears.device})
-            self._send(404, {'error': 'not found'})
+            # the page itself (only files inside the site folder)
+            rel = self.path.split('?', 1)[0].split('#', 1)[0].lstrip('/') or 'index.html'
+            root = os.path.realpath(a.site)
+            f = os.path.realpath(os.path.join(root, rel))
+            if not (f == root or f.startswith(root + os.sep)) or not os.path.isfile(f):
+                return self._send(404, {'error': 'not found'})
+            types = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json',
+                     '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json'}
+            with open(f, 'rb') as fh: body = fh.read()
+            self.send_response(200)
+            self.send_header('Content-Type', types.get(os.path.splitext(f)[1], 'application/octet-stream'))
+            self.send_header('Content-Length', str(len(body))); self.send_header('Cache-Control', 'no-cache')
+            self.end_headers(); self.wfile.write(body)
 
         def do_POST(self):
             if not self.path.startswith('/transcribe'):
                 return self._send(404, {'error': 'not found'})
-            if not secrets.compare_digest(self.headers.get('X-Tasmi-Token', ''), token):
+            mine = self.client_address[0] in ('127.0.0.1', '::1')        # the page on this computer itself
+            if not mine and not secrets.compare_digest(self.headers.get('X-Tasmi-Token', ''), token):
                 return self._send(403, {'error': 'wrong token'})
             n = int(self.headers.get('Content-Length') or 0)
             if n <= 0 or n > 16000 * 2 * 31:
@@ -211,8 +231,17 @@ def main():
         def log_message(self, fmt, *args):
             pass                                           # quiet: one request a second
 
-    srv = ThreadingHTTPServer(('0.0.0.0', a.port), Handler)
+    srv = ThreadingHTTPServer(('127.0.0.1' if a.local else '0.0.0.0', a.port), Handler)
     ip = lan_ip()
+    if os.path.isfile(os.path.join(a.site, 'index.html')):
+        print(f'\n  On this Mac: open  http://localhost:{a.port}  in Chrome — the model listens through this Mac\'s microphone.')
+    if a.local:
+        print('\n  (this computer only — Ctrl+C stops it)\n', flush=True)
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        return
     print('\n  In the Tasmi AI app → "Mac server", enter:')
     print(f'     Address:  http://{ip}:{a.port}')
     print(f'     Token:    {token}')

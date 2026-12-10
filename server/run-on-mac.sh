@@ -1,0 +1,40 @@
+#!/bin/bash
+# Tasmi AI on a Mac by itself — the Quran model runs on this Mac and listens through its own microphone; no phone.
+# In Terminal:
+#   curl -fsSL https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/claude/adoring-cray-26ezrk/server/run-on-mac.sh | bash
+# The first time takes a while (Python packages + the ~1.6 GB model). Then Chrome opens http://localhost:8765 —
+# allow the microphone, pick a page, tap Start. Ctrl+C in Terminal stops it. Run the same line again to update.
+set -e
+BRANCH="${TASMI_BRANCH:-claude/adoring-cray-26ezrk}"
+DIR="$HOME/tasmi-server"
+PORT="${TASMI_PORT:-8765}"
+mkdir -p "$DIR" && cd "$DIR"
+if ! command -v python3 >/dev/null; then
+  echo "python3 is missing: run  xcode-select --install  (or install Python from python.org), then run this again."; exit 1
+fi
+echo "Getting the latest Tasmi AI…"
+TMP="$(mktemp -d)"
+curl -fsSL -o "$TMP/tasmi.zip" "https://codeload.github.com/hamzakalolwala/Tasmi-AI/zip/refs/heads/$BRANCH"
+unzip -q "$TMP/tasmi.zip" -d "$TMP"
+SRC="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | head -1)"
+rm -rf site && cp -R "$SRC/site" site && cp "$SRC/server/tasmi_server.py" tasmi_server.py
+rm -rf "$TMP"
+if [ ! -d venv ]; then echo "First time: setting up Python (a few minutes)…"; python3 -m venv venv; fi
+. venv/bin/activate
+python3 -m pip install -q --upgrade pip
+python3 -m pip install -q torch transformers numpy
+# public models: don't send a saved (maybe expired) Hugging Face login
+unset HF_TOKEN HUGGING_FACE_HUB_TOKEN
+export HF_HUB_DISABLE_IMPLICIT_TOKEN=1
+# open the page as soon as the model is ready (Chrome if it is there: its speech recognition works best)
+(
+  for i in $(seq 1 600); do
+    if curl -fs "http://localhost:$PORT/health" >/dev/null 2>&1; then
+      if [ -d "/Applications/Google Chrome.app" ]; then open -a "Google Chrome" "http://localhost:$PORT/"; else open "http://localhost:$PORT/"; fi
+      exit 0
+    fi
+    sleep 1
+  done
+) &
+# keep the Mac awake while it listens
+exec caffeinate -i python3 tasmi_server.py --local --port "$PORT" "$@"
