@@ -8,10 +8,16 @@ In Terminal, paste:
 curl -fsSL https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/claude/adoring-cray-26ezrk/server/run-on-mac.sh | bash
 ```
 
-The first time it installs Python packages and downloads the Quran model (~1.6 GB). Then Chrome opens
+The first time it installs Python packages and downloads the Quran model (~2.4 GB). Then Chrome opens
 http://localhost:8765 — allow the microphone, choose a page, tap **Start tasmi**. The model runs on the Mac and listens
 through the Mac's own microphone (site/mac.js); Google's recogniser (Chrome) listens alongside as before. Ctrl+C in
 Terminal stops it; run the same line again to update. Nothing is reachable from the network (`--local`).
+
+**Which model listens (`--ears`).** Since v30 the default is `sounds`: uabbas79/quran-phoneme-w2v-bert (MIT, 600M),
+which writes the *sounds* it hears (letters, harakat, madd, ghunna) instead of guessing words. The app compares them
+with the sounds the ayah should have (site/phon/N.json, from quran_transcript's phonetizer, scripts/phonemes.py) —
+it never "corrects" your recitation into the real ayah the way a word model does, and a wrong haraka or a makharij
+slip shows up. `--ears words` brings back the Whisper word model.
 
 ## The Mac as the phone app's "ears"
 
@@ -46,4 +52,4 @@ If macOS asks whether Python may accept incoming connections, choose **Allow**. 
 
 ## What runs
 `tasmi_server.py` — Python standard-library HTTP server + Hugging Face Transformers on the Mac's GPU (Apple "MPS").
-`POST /transcribe` (16 kHz 16-bit mono PCM, header `X-Tasmi-Token`) → `{text, ms, model}`; `GET /health`.
+`POST /transcribe` (16 kHz 16-bit mono PCM, header `X-Tasmi-Token`) → `{text, ms, model, ph}` (`ph` = the sounds, with `--ears sounds`); `GET /health` (`ears`).

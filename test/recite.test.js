@@ -244,3 +244,39 @@ test('a wrong word heard differently each time is a mishearing; the same each ti
   assert.strictEqual(qt.votes(r.stop.wi).bad, 1, 'one more window has to hear it wrong');
   qt.forget(0); assert.deepStrictEqual(qt.readings(r.stop.wi), []);
 });
+
+// ---------- the Quran sounds model (phonemes) ----------
+const phon = n => JSON.parse(fs.readFileSync(path.join(__dirname, '../site/phon', n + '.json'), 'utf8'));
+function soundsOf(P) {
+  const PH = {}; for (const a of P.S) PH[a.sn] = PH[a.sn] || phon(a.sn);
+  return R.phUnits(P.S, P.passage, (sn, an) => PH[sn][an - 1]);
+}
+// what the sounds model would write for units a..b-1 (inside the ayah, no stops)
+const said = (U, a, b) => U.slice(a, b).map(u => u.forms[0]).join('');
+
+test('sounds model: a right recitation moves on; a skipped word, a wrong vowel and a makharij slip stop', () => {
+  const P = passageOf(1, 1, 7), U = soundsOf(P);
+  assert.ok(U.length >= 25 && U.every(u => u.forms.length));
+  const run = (heard) => {
+    const qt = R.tracker(P.T, P.passage.length, { ph: U, makharij: true }); let pos = 0, stop = null;
+    // the model hears the last 8 s, every second: here, growing windows of up to ~9 units
+    for (let e = 1; e <= U.length && !stop; e++) {
+      const r = qt.feed(pos, heard(Math.max(0, e - 9), e), e > 9); pos = r.pos; stop = r.stop;
+    }
+    if (!stop) for (let k = 0; k < 3 && !stop; k++) { const r = qt.feed(pos, heard(U.length - 9, U.length), true); pos = r.pos; stop = r.stop; }
+    return { pos, stop };
+  };
+  const right = run((a, b) => said(U, a, b));
+  assert.strictEqual(right.stop, null); assert.strictEqual(right.pos, P.passage.length);
+  // skip: unit 9 (مَالِكِ) not said
+  const ms = run((a, b) => U.slice(a, b).filter((_, k) => a + k !== 9).map(u => u.forms[0]).join(''));
+  assert.ok(ms.stop && ms.stop.wi === U[9].wi && ms.stop.kind === 'ms', JSON.stringify(ms.stop));
+  // a wrong vowel: نَستَعِۦۦن said as نَستَعُۥۥن (i'rab / harakat)
+  const ni = U.findIndex(u => u.forms[0].includes('نَستَعِ'));   // (forms are normalised: one ۦ)
+  const wr = run((a, b) => U.slice(a, b).map((u, k) => a + k === ni ? u.forms[0].replace('عِۦ', 'عُۥ') : u.forms[0]).join(''));
+  assert.ok(wr.stop && wr.stop.wi === U[ni].wi && wr.stop.kind === 'wr', JSON.stringify(wr.stop));
+  // makharij: صِرَاطَ said with س
+  const si = U.findIndex(u => u.forms[0].startsWith('صِرَا'));
+  const mk = run((a, b) => U.slice(a, b).map((u, k) => a + k === si ? u.forms[0].replace('صِ', 'سِ') : u.forms[0]).join(''));
+  assert.ok(mk.stop && mk.stop.wi === U[si].wi && mk.stop.kind === 'mk', JSON.stringify(mk.stop));
+});

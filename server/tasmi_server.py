@@ -69,7 +69,29 @@ def looping(ids, n0):
     return False
 
 
+class SoundEars:
+    """the Quran phoneme model (phonemes.py): writes the sounds recited; the app checks them against the passage"""
+    kind = 'phonemes'
+
+    def __init__(self, device=None, half=False):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from phonemes import Phonemes, MODEL
+        self.p = Phonemes(device, half=half)
+        self.name, self.device, self.lock = MODEL, self.p.device, threading.Lock()
+        self.transcribe(b'\x00\x00' * 16000)              # warm up
+
+    def transcribe(self, pcm):
+        import numpy as np
+        audio = np.frombuffer(pcm, dtype='<i2').astype(np.float32) / 32768.0
+        audio = audio[-16000 * 10:]
+        if len(audio) < 1600 or (float(np.sqrt(np.mean(audio[-16000 * 3:] ** 2))) < 0.004 and float(np.abs(audio).max()) < 0.05):
+            return ''
+        with self.lock:
+            return self.p.greedy(self.p.logprobs(audio))[0]
+
+
 class Ears:
+    kind = 'words'
     """the Quran speech model, loaded once; one request at a time (the GPU is shared)"""
 
     def __init__(self, name, device=None, context=10, half=False):
@@ -142,6 +164,9 @@ class Ears:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--ears', choices=['sounds', 'words'], default=os.environ.get('TASMI_EARS', 'sounds'),
+                    help='sounds: the Quran phoneme model (fast; the app checks every sound against the passage) — '
+                         'words: a Whisper model writing words (--model)')
     ap.add_argument('--model', default=os.environ.get('TASMI_MODEL', DEFAULT_MODEL))
     ap.add_argument('--port', type=int, default=8765)
     ap.add_argument('--device', default=None, help='mps / cuda / cpu (default: the fastest available)')
@@ -161,9 +186,13 @@ def main():
             with open(TOKEN_FILE, 'w') as f: f.write(token)
             os.chmod(TOKEN_FILE, 0o600)
 
-    print(f'Loading {a.model} …', flush=True)
     t0 = time.time()
-    ears = Ears(a.model, a.device, a.context, a.half)
+    if a.ears == 'sounds':
+        print('Loading the Quran sounds model …', flush=True)
+        ears = SoundEars(a.device, a.half)
+    else:
+        print(f'Loading {a.model} …', flush=True)
+        ears = Ears(a.model, a.device, a.context, a.half)
     t1 = time.time(); ears.transcribe(b'\x00\x01' * 16000 * 8); per = time.time() - t1
     print(f'Ready on {ears.device} ({"Apple GPU" if ears.device == "mps" else ears.device}) in {time.time() - t0:.0f} s — one 8 s check takes {per:.2f} s here.', flush=True)
 
@@ -177,7 +206,7 @@ def main():
 
         def do_GET(self):
             if self.path.startswith('/health'):
-                return self._send(200, {'ok': True, 'model': ears.name, 'device': ears.device})
+                return self._send(200, {'ok': True, 'model': ears.name, 'device': ears.device, 'ears': ears.kind})
             # the page itself (only files inside the site folder)
             rel = self.path.split('?', 1)[0].split('#', 1)[0].lstrip('/') or 'index.html'
             root = os.path.realpath(a.site)
@@ -225,7 +254,8 @@ def main():
             ms = int((time.time() - t0) * 1000)
             if ms > 2500:
                 print(f'{time.strftime("%H:%M:%S")}  slow check: {ms} ms (is the Mac busy, hot, or asleep?)', flush=True)
-            self._send(200, {'text': text, 'ms': ms, 'model': ears.name,
+            self._send(200, {'text': '' if ears.kind == 'phonemes' else text, 'ph': text if ears.kind == 'phonemes' else None,
+                             'ms': ms, 'model': ears.name,
                              'sec': round(len(pcm) / 32000, 2), 'full': len(pcm) >= WINDOW_BYTES * 0.98})
 
         def log_message(self, fmt, *args):

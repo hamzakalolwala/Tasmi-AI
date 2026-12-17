@@ -75,6 +75,12 @@
     if (!surahCache[n]) surahCache[n] = getJSON(`words/${n}.json?v=${VER}`).then(d => d.map((a, i) => ({ ...a, sn: n, an: i + 1 })));
     try { return await surahCache[n]; } catch (e) { delete surahCache[n]; throw e; }
   }
+  // the expected sounds of each ayah (site/phon/N.json), for the Quran sounds model — loaded when its windows come
+  const phonCache = {};
+  function loadPhon(n) {
+    if (!phonCache[n]) phonCache[n] = getJSON(`phon/${n}.json?v=${VER}`).catch(e => { delete phonCache[n]; throw e; });
+    return phonCache[n];
+  }
   async function build() {
     showSel();
     const { r: [f, l], label } = chosen();
@@ -393,6 +399,9 @@
   // Every 1.5 s the app's Quran model says what it heard in the last 8 s; Recite.tracker follows the reciter from those
   // overlapping windows. Before a stop, Google is asked as a second ear: if Google heard that word right, no stop.
   // While windows come in, Google's own judging is off (its words only feed that second ear).
+  let PU = null, PUfor = null, PUloading = null;
+  /** the sounds model's script as plain Arabic (for the "heard" line and the mistake card) */
+  const prettyPh = p => String(p || '').replace(/ۥ+/g, 'و').replace(/ۦ+/g, 'ي').replace(/ں+/g, 'ن').replace(/۾+/g, 'م').replace(/ٲ/g, 'ء').replace(/[ڇ۪ۜـؙ]/g, '').replace(/ا{2,}/g, 'ا');
   let qt = null, lastWindowAt = 0, googleDone = '', googleNow = '', stuck = 0, weak = false, modelHeard = '';
   const quality = [], fronts = [];     // how much of each recent window matched the passage; how far they reached
   const winLog = [];
@@ -402,22 +411,38 @@
   const quranLive = () => Date.now() - lastWindowAt < 4500;
   function setLive() { try { if (ears_()) ears_().setLive(quranWanted() && wantListen); } catch (e) {} }
   function window_(ev) {
-    winLog.push({ t: new Date().toLocaleTimeString(), pos, text: ev.text, ms: ev.ms, full: ev.full, error: ev.error, via: ev.via || 'phone', serverMs: ev.serverMs }); if (winLog.length > 120) winLog.shift();
+    winLog.push({ t: new Date().toLocaleTimeString(), pos, text: ev.text, ph: ev.ph, ms: ev.ms, full: ev.full, error: ev.error, via: ev.via || 'phone', serverMs: ev.serverMs }); if (winLog.length > 120) winLog.shift();
     const ears = ev.via === 'server' ? 'mac' : 'phone';
     if (ears !== earsWere) { earsWere = ears; addLog({ heard: '', result: ears === 'mac' ? `listening with the Mac server: ${ev.model} (${ev.serverMs} ms on the Mac, ${ev.ms} ms round trip${serverFails ? `; back after ${serverFails} failed tr${serverFails > 1 ? 'ies' : 'y'}` : ''})` : `listening with the phone's own model${$('serverUrl').value.trim() ? '' : ' (no Mac server set — Settings → Mac server: the Mac hears much better)'}` }); }
     if (ears === 'mac') serverFails = 0;
     if (muted || !wantListen || mode !== 'mic' || !quranWanted() || ev.error || pos >= passage.length) return;
-    if (!qt) qt = Recite.tracker(T, passage.length, { makharij: $('makharijOn').checked });
+    // the sounds model (server/phonemes.py) writes sounds, checked against the passage's expected sounds
+    const sounds = typeof ev.ph === 'string';
+    if (sounds && PUfor !== passage) {
+      const want = passage, sns = [...new Set(S.map(a => a.sn))];
+      if (PUloading !== want) {
+        PUloading = want;
+        Promise.all(sns.map(loadPhon)).then(ds => {
+          if (passage !== want) return;
+          const by = {}; sns.forEach((sn, k) => { by[sn] = ds[k]; });
+          PU = Recite.phUnits(S, passage, (sn, an) => by[sn][an - 1]); PUfor = want; qt = null;
+        }).catch(() => { PUloading = null; });
+      }
+      return;
+    }
+    if (qt && qt.sounds !== sounds) qt = null;
+    if (!qt) { qt = Recite.tracker(T, passage.length, { makharij: $('makharijOn').checked, ph: sounds ? PU : null }); qt.sounds = sounds; }
     // basmala / isti'adha before the passage are not part of it (in al-Fatiha the basmala is ayah 1)
     let fatiha = false;
     for (let i = Math.max(0, pos - 8); i <= Math.min(pos, passage.length - 1); i++) { const x = S[passage[i][0]]; if (x.sn === 1 && x.an <= 2) fatiha = true; }
     ev.text = Recite.unloop(ev.text);
     const text = fatiha ? ev.text : Recite.withoutPreamble(ev.text);
     const before = pos;
-    const r = qt.feed(pos, Recite.prep(text), !!ev.full);
+    const r = qt.feed(pos, sounds ? ev.ph : Recite.prep(text), !!ev.full);
+    if (sounds && r.stop && r.stop.heard) r.stop.heard = prettyPh(r.stop.heard);
     // the model can't follow this recitation (too fast — hadr — or too noisy): most of what it hears isn't in the
     // passage here. Then Google judges, as without the model, until the model matches again.
-    if (Recite.prep(text).length >= 3) { quality.push(r.quality || 0); if (quality.length > 5) quality.shift(); }
+    if (sounds ? ev.ph.length >= 12 : Recite.prep(text).length >= 3) { quality.push(r.quality || 0); if (quality.length > 5) quality.shift(); }
     const avg = quality.length >= 3 ? quality.reduce((a, b) => a + b, 0) / quality.length : 1;
     if (!weak && avg < 0.4) { weak = true; addLog({ heard: ev.text, result: `Quran model can't follow here (matched ${Math.round(avg * 100)}%) — Google listens` }); }
     else if (weak && avg >= 0.55) { weak = false; qt.forget(pos); addLog({ heard: ev.text, result: `Quran model follows again (matched ${Math.round(avg * 100)}%)` }); }
@@ -449,7 +474,7 @@
     // "being heard": only the words this window matched, going on from pos without a gap
     let f = pos - 1; while (f + 1 < passage.length && f + 1 <= r.frontier && r.status && r.status[f + 1] === 'ok') f++;
     live = f >= pos ? { a: pos, frontier: f } : null;
-    modelHeard = ev.text;
+    modelHeard = sounds ? prettyPh(ev.ph) : ev.text;
     // (the end may come from a window or from the Google rescue above)
     const done = before < passage.length && pos >= passage.length;
     if (done) { try { ears_().setLive(false); } catch (e) {} }   // done: the model can rest
