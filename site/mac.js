@@ -74,7 +74,7 @@
       else if (!r.ok) { sentUpTo = -1; report(j.error || 'HTTP ' + r.status); }
       else {
         sentUpTo = at;
-        if (live && !paused && at >= floor && window.__tasmiWindow) window.__tasmiWindow({ type: 'window', text: j.text || '', ...(typeof j.ph === 'string' ? { ph: j.ph } : {}), ms: Math.round(performance.now() - t0), full: !!j.full, via: 'server', serverMs: j.ms, model: j.model, sec: j.sec });
+        if (live && !paused && at >= floor && window.__tasmiWindow) window.__tasmiWindow({ type: 'window', text: j.text || '', ...(typeof j.ph === 'string' ? { ph: j.ph } : {}), ...(j.lp ? { lp: j.lp } : {}), ms: Math.round(performance.now() - t0), full: !!j.full, via: 'server', serverMs: j.ms, model: j.model, sec: j.sec });
       }
     } catch (e) { sentUpTo = -1; report('the Tasmi server on this computer is not answering'); }
     busy = false;

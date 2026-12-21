@@ -52,4 +52,5 @@ If macOS asks whether Python may accept incoming connections, choose **Allow**. 
 
 ## What runs
 `tasmi_server.py` — Python standard-library HTTP server + Hugging Face Transformers on the Mac's GPU (Apple "MPS").
-`POST /transcribe` (16 kHz 16-bit mono PCM, header `X-Tasmi-Token`) → `{text, ms, model, ph}` (`ph` = the sounds, with `--ears sounds`); `GET /health` (`ears`).
+`POST /transcribe` (16 kHz 16-bit mono PCM, header `X-Tasmi-Token`) → `{text, ms, model, ph, lp}` (`ph` = the sounds, with `--ears sounds`; `lp` = every 40 ms frame's log-probabilities
+for the app's pronunciation scoring (GOP), base64 of frames × 43 bytes, each −16·log p); `GET /health` (`ears`).

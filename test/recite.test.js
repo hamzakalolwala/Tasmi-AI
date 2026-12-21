@@ -294,3 +294,33 @@ test('sounds model: a basmala / isti\'adha said before the passage is ignored, b
   const istiadha = N.slice(-6).map(u => u.forms[0]).join('');
   assert.strictEqual(R.phWithoutPreamble(istiadha, N, mid), R.phNorm(istiadha));
 });
+
+// per-frame scores (`lp`) as the server sends them, for sounds s: each letter 2 frames sure, a blank between; weak:
+// {at: index in s, as: letter} — that letter only softly (blank wins the frame), `as` a little more likely than others
+function synthLp(s, weak) {
+  const V = ' ءبتثجحخدذرزسشصضطظعغفقكلمنهويۦۥاَُِ۪ـٲڇں۾ؙۜ'.split(''); V[29] = 'ا'; V[30] = 'ۦ'; V[31] = 'ۥ';
+  const frames = [], frame = (pr) => { const f = new Array(43).fill(1e-6); for (const [c, p] of pr) f[V.indexOf(c)] = p; frames.push(f); };
+  [...s].forEach((c, i) => {
+    if (weak && weak.at === i) { frame([[' ', 0.6], [weak.as, 0.35], [c, 0.02]]); frame([[' ', 0.9]]); return; }
+    frame([[c, 0.95]]); frame([[c, 0.9]]); frame([[' ', 0.95]]);
+  });
+  const bytes = Buffer.from(frames.flatMap(f => f.map(p => Math.max(0, Math.min(255, Math.round(-16 * Math.log(p)))))));
+  return bytes.toString('base64');
+}
+
+test('sounds model GOP: a last vowel said softly is scored on its frames — the wrong vowel stops, the right one and a stop don\'t', () => {
+  const P = passageOf(1, 1, 7), U = soundsOf(P);
+  const mi = U.findIndex(u => u.forms[0].startsWith('مَال'));
+  const full = U[mi].forms[0], bare = full.slice(0, -1);              // مَالِكِ → مَالِك (as at a stop)
+  assert.ok(U[mi].forms.includes(bare) && 'ِ'.includes(full.slice(-1)), full);
+  const before = said(U, mi - 3, mi), after = said(U, mi + 1, mi + 4);
+  const st = (lp) => (R.trackPh(U, U[mi - 3].wi, R.phLp(lp).ph, false, { lp: R.phLp(lp) }) || {}).status[U[mi].wi];
+  // the model's best guess drops the vowel in each case; only its scores tell them apart
+  const s = before + full + after, at = before.length + full.length - 1;
+  assert.strictEqual(R.phLp(synthLp(s, { at, as: 'ُ' })).ph, R.phLp(synthLp(s, { at, as: ' ' })).ph);
+  assert.strictEqual(st(synthLp(s, { at, as: 'ُ' })), 'wr');           // مَالِكُ: a wrong i'rab, said softly
+  assert.strictEqual(st(synthLp(s, { at, as: 'ِ' })), 'ok');           // مَالِكِ said softly
+  assert.strictEqual(st(synthLp(s, { at, as: ' ' })), 'ok');           // stopped on it: no vowel at all
+  // without lp (the old server) the same sounds are right
+  assert.strictEqual(R.trackPh(U, U[mi - 3].wi, R.phLp(synthLp(s, { at, as: 'ُ' })).ph, false, {}).status[U[mi].wi], 'ok');
+});

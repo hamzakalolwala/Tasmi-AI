@@ -340,8 +340,11 @@
       },
       /** t: when the window was heard (seconds; optional). With windows every 0.3 s, neighbours hear almost the same
        *  audio — so a wrong/missing vote, and "moved past", count again for a word only 0.9 s after the last one */
-      feed(pos, H, cutStart, t) {
-        const res = opts && opts.ph ? trackPh(opts.ph, pos, phWithoutPreamble(H, opts.ph, pos), cutStart, opts) : track(T, pos, H, cutStart, opts);
+      feed(pos, H, cutStart, t, lp) {
+        // lp: the window's log-probabilities (sounds mode) — then its sounds are read from them, and scored (GOP)
+        const G = opts && opts.ph && lp ? phLp(lp) : null;
+        if (G) H = G.ph;
+        const res = opts && opts.ph ? trackPh(opts.ph, pos, phWithoutPreamble(H, opts.ph, pos), cutStart, G ? { ...opts, lp: G } : opts) : track(T, pos, H, cutStart, opts);
         if (!res) return { pos, stop: null, frontier: pos - 1, quality: 0 };
         const quality = res.heardN ? res.hits / res.heardN : 0;   // how much of what it heard is in the passage here
         const contiguous = res.firstWi <= pos + 6;
@@ -359,7 +362,8 @@
           else if (okAfter(wi) && (wi > pos || res.overlap)) {
             // clear evidence — 3+ right words heard after it in this window — counts twice: stop now, not a window later
             const after = Object.entries(res.status).filter(([x, s2]) => +x > wi && s2 === 'ok').length;
-            const fresh = t == null || badAt[wi] == null || t - badAt[wi] >= 0.9;
+            // (the per-frame scores leave no doubt — a mishearing scores near the expected sounds — : counts at once)
+            const fresh = t == null || badAt[wi] == null || t - badAt[wi] >= 0.9 || !!(res.sure && res.sure[wi]);
             if (fresh) { bad[wi] = (bad[wi] || 0) + (after >= 3 ? 2 : 1); badAt[wi] = t; } else bad[wi] = Math.max(bad[wi] || 0, after >= 3 ? 2 : 1);
             kindAs[wi] = st;
             if (res.heard[wi]) { heardAs[wi] = res.heard[wi]; if (fresh) (readings[wi] = readings[wi] || []).push(res.heard[wi]); }
@@ -524,11 +528,123 @@
     }
     return { subs, other };
   }
+  // ---------- GOP (goodness of pronunciation): the model's per-frame scores, checked against the expected sounds ----------
+  // The server can send the window's log-probabilities (`lp`: frames × 43, each −16·log p as a byte, base64). The best
+  // guess per frame (the `ph` string) throws away how sure the model was; with lp a unit is scored by forcing the
+  // expected sounds onto its frames (CTC Viterbi) and comparing with the same unit said with a slip.
+  const PH_VOC = ' ءبتثجحخدذرزسشصضطظعغفقكلمنهويۦۥاَُِ۪ـٲڇں۾ؙۜ'.split('');   // index = the model's token id (0 = blank)
+  PH_VOC[29] = 'ا'; PH_VOC[30] = 'ۦ'; PH_VOC[31] = 'ۥ';
+  const PH_ID = new Map(PH_VOC.map((c, k) => [c, k]));
+  const PH_BLANKISH = [0, 35, 36, 38, 41, 42];             // blank and the marks phNorm drops
+  const PH_LONG = new Set('اۥۦں');
+  /** decodes lp → { T, cls(t, c) log-prob of class c (a phNorm letter, or '' for blank), ph: greedy string, at: frame
+   *  of each greedy letter } */
+  function phLp(b64) {
+    if (!b64) return null;
+    let bytes;
+    if (typeof Buffer !== 'undefined') bytes = Uint8Array.from(Buffer.from(b64, 'base64'));
+    else { const s = atob(b64); bytes = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i); }
+    const V = 43, T = Math.floor(bytes.length / V); if (!T) return null;
+    const lse = (a, b) => a > b ? a + Math.log1p(Math.exp(b - a)) : b + Math.log1p(Math.exp(a - b));
+    const L = new Float32Array(T * V);
+    for (let i = 0; i < T * V; i++) L[i] = -bytes[i] / 16;
+    const blank = new Float32Array(T), ham = new Float32Array(T), mim = new Float32Array(T);
+    let ph = '', prev = 0; const at = [];
+    for (let t = 0; t < T; t++) {
+      const o = t * V; let b = -Infinity; for (const k of PH_BLANKISH) b = lse(b, L[o + k]);
+      blank[t] = b; ham[t] = lse(L[o + 1], L[o + 37]); mim[t] = lse(L[o + 24], L[o + 40]);
+      let best = 0; for (let k = 1; k < V; k++) if (L[o + k] > L[o + best]) best = k;
+      if (best && best !== prev) { ph += PH_VOC[best]; at.push(t); }
+      prev = best;
+    }
+    const cls = (t, c) => c === '' ? blank[t] : c === 'ء' ? ham[t] : c === 'م' ? mim[t] : L[t * V + PH_ID.get(c)];
+    return { T, cls, ph, at };
+  }
+  /** phNorm with, for each letter of the result, the index of the raw letter it came from */
+  function phNormIdx(raw) {
+    let a = [];
+    for (let i = 0; i < raw.length; i++) {
+      let c = raw[i];
+      if (c === 'ٲ') c = 'ء'; else if (c === '۾') c = 'م';
+      if (/[ڇ۪ۜـؙ\s]/.test(c)) continue;
+      a.push([c, i]);
+    }
+    a = a.filter((x, k) => !(k && PH_LONG.has(x[0]) && a[k - 1][0] === x[0]));
+    a = a.filter((x, k) => !(k > 1 && a[k - 1][0] === x[0] && a[k - 2][0] === x[0]));
+    const out = [];
+    for (let k = 0; k < a.length; k++) {
+      const n = a[k + 3];
+      if (a[k][0] === 'َ' && a[k + 1] && 'يو'.includes(a[k + 1][0]) && a[k + 2] && a[k + 2][0] === a[k + 1][0] && n && !'َُِاۥۦ'.includes(n[0])) {
+        out.push(a[k], a[k + 1]); k += 2; continue;
+      }
+      out.push(a[k]);
+    }
+    return { s: out.map(x => x[0]).join(''), idx: out.map(x => x[1]) };
+  }
+  /** the best CTC path's log-probability of the sounds f over frames [t0, t1): blanks between letters and at both ends,
+   *  a long vowel any length (it may come back after a blank) */
+  function phViterbi(G, f, t0, t1) {
+    const L = f.length, S = 2 * L + 1, NEG = -1e9;   // states: blank, f[0], blank, f[1], …, blank
+    let prev = new Float64Array(S).fill(NEG), cur = new Float64Array(S);
+    const em = (t, s) => G.cls(t, s & 1 ? f[s >> 1] : '');
+    prev[0] = em(t0, 0); if (L) prev[1] = em(t0, 1);
+    for (let t = t0 + 1; t < t1; t++) {
+      for (let s = 0; s < S; s++) {
+        let b = prev[s];
+        if (s > 0 && prev[s - 1] > b) b = prev[s - 1];
+        if (s & 1 && s > 1 && f[(s >> 1) - 1] !== f[s >> 1] && prev[s - 2] > b) b = prev[s - 2];
+        if (s & 1 && s > 1 && PH_LONG.has(f[s >> 1]) && f[(s >> 1) - 1] === f[s >> 1] && prev[s - 2] > b) b = prev[s - 2];
+        if (!(s & 1) && s > 1 && PH_LONG.has(f[(s >> 1) - 1]) && prev[s - 1] > b) b = prev[s - 1];
+        cur[s] = b + em(t, s);
+      }
+      // a long vowel again after a blank: blank after it → the vowel state
+      for (let s = 1; s < S; s += 2) if (PH_LONG.has(f[s >> 1]) && prev[s + 1] + em(t, s) > cur[s]) cur[s] = prev[s + 1] + em(t, s);
+      [prev, cur] = [cur, prev];
+    }
+    return Math.max(prev[S - 1], L ? prev[S - 2] : NEG);
+  }
+  // (measured on al-Mulk, Minshawy, 6 s windows: a word said right but written wrong by the best guess scores lh − le
+  // 0–3 (90%: ≤ 10); a wrong word 50–130, a wrong vowel 9–20, a makharij slip 10–16. A last vowel not said at a stop
+  // scores `said` ≤ −5.7.)
+  const UNSURE = {};
+  const GOP = { vowel: 2.5, said: -4, doubt: 5, sure: 8 };
+  /** the frames of h[i..e) (h = phNormIdx(G.ph).s): from just after the letter before it to the letter after it */
+  function phFrames(G, map, i, e) {
+    const fr = k => G.at[map.idx[k]];
+    const t0 = i > 0 ? Math.min(fr(i), fr(i - 1) + 1) : 0, t1 = e < map.idx.length ? fr(e) : G.T;
+    return [Math.max(0, Math.min(t0, fr(i) - 1)), Math.max(t1, fr(i) + 1)];
+  }
+
+  /** a unit heard right but for its last vowel: forms with it (and tanween's ن) scored against the same with another
+   *  vowel; the other vowel clearly more likely, and a vowel clearly said → what was heard (with that vowel), else null */
+  function phFinalVowel(G, map, u, span, i, e, log) {
+    const L = span.length;
+    const full = u.forms.filter(f => f.startsWith(span) && ((f.length === L + 1 && PH_VOWEL.includes(f[L])) ||
+      (f.length === L + 2 && PH_VOWEL.includes(f[L]) && f[L + 1] === 'ن')));
+    if (!full.length) return null;
+    const [t0, t1] = phFrames(G, map, i, e);
+    let le = -Infinity, la = -Infinity, alt = null;
+    for (const f of full) {
+      le = Math.max(le, phViterbi(G, f, t0, t1));
+      for (const v of PH_VOWEL) {
+        const g = span + v + f.slice(L + 1); if (u.forms.includes(g)) continue;
+        const x = phViterbi(G, g, t0, t1); if (x > la) { la = x; alt = g; }
+      }
+    }
+    if (!alt) return null;
+    const l0 = phViterbi(G, span, t0, t1);
+    if (log) log({ wi: u.wi, kind: 'vowel', d: la - le, said: la - l0, span, alt });
+    // (the other vowel more likely but hardly said: not sure — no vote; windows every 0.3 s alternate between two frame
+    // phases, and a soft vowel often shows in only one of them)
+    return la - le > GOP.vowel ? (la - l0 > GOP.said ? alt : UNSURE) : null;
+  }
+
   /** the phoneme-model counterpart of track(): aligns the window's sounds to the passage's units around pos, reading
    *  from its end (the window's start is free: earlier words, or a repeat), and gives each unit's words a status */
   function trackPh(U, pos, heard, cutStart, opts) {
     const mk = !!(opts && opts.makharij);
     const h = phNorm(heard), N = h.length;
+    const G = opts && opts.lp, map = G ? phNormIdx(G.ph) : null, gop = !!(map && map.s === h), log = opts && opts.gopLog;
     if (!N || !U.length) return null;
     let u0 = U.findIndex(u => u.wi + u.n > pos - 20); if (u0 < 0) return null;
     let u1 = U.findIndex(u => u.wi > pos + 40); if (u1 < 0) u1 = U.length;
@@ -576,7 +692,7 @@
       }
     }
     if (best <= 0) return null;
-    const status = {}, heardAs = {}, edge = []; let firstWi = Infinity, lastWi = -1, hits = 0;
+    const status = {}, heardAs = {}, edge = [], sure = {}; let firstWi = Infinity, lastWi = -1, hits = 0;
     const mark = (j, st, text) => {
       const u = U[u0 + j];
       for (let w = u.wi; w < u.wi + u.n; w++) { status[w] = st; if (text != null) heardAs[w] = text; }
@@ -592,7 +708,9 @@
         mark(edgeEnd.j, 'ok'); hits += e;
         const u = U[u0 + edgeEnd.j], tail = h.slice(edgeEnd.i);
         // the whole word heard (the last of an ayah before the breath is always at the window's end): a vote as usual
-        if (!u.forms.includes(tail)) for (let w = u.wi; w < u.wi + u.n; w++) edge.push(w);
+        // — with the per-frame scores, not when it's only missing its last vowel: a later window scores that vowel
+        const bare = gop && u.forms.some(f => f.length === tail.length + 1 && f.startsWith(tail) && PH_VOWEL.includes(f.slice(-1)));
+        if (!u.forms.includes(tail) || bare) for (let w = u.wi; w < u.wi + u.n; w++) edge.push(w);
       }
       at = edgeEnd.j * Wd + edgeEnd.i;
     } else at = bj * Wd + N;
@@ -608,17 +726,37 @@
       let bestF = u.forms[0], bd = Infinity;
       for (const f of u.forms) { const dd = phDiff(f, span); const c = dd.subs.length + dd.other; if (c < bd) { bd = c; bestF = f; } }
       const startEdge = cutStart && n === 0 && i < 3;      // the window may have cut its start
-      if (bd === 0) { mark(j, 'ok'); hits += span.length; return; }
+      if (bd === 0) {
+        // heard without its last vowel (a stop — or the model missed a vowel said softly): score the vowels on its frames
+        const fv = gop && e < N && !startEdge ? phFinalVowel(G, map, u, span, i, e, log) : null;
+        if (fv === UNSURE) { mark(j, 'ok'); for (let w = u.wi; w < u.wi + u.n; w++) edge.push(w); return; }
+        if (fv) { mark(j, 'wr', fv); return; }
+        mark(j, 'ok'); hits += span.length;
+        // at the window's very end without its last vowel: the vowel may be in the next window — no vote yet (these
+        // outvoted a wrong last vowel heard a moment later)
+        if (e === N && u.forms.some(f => f.length === span.length + 1 && f.startsWith(span) && PH_VOWEL.includes(f.slice(-1))))
+          for (let w = u.wi; w < u.wi + u.n; w++) edge.push(w);
+        return;
+      }
       if (startEdge) return;
+      if (gop) {
+        // the expected sounds nearly as likely on these frames as what the best guess wrote: the model isn't sure — no vote
+        const [t0, t1] = phFrames(G, map, i, e);
+        let le = -Infinity; for (const f of u.forms) if (Math.abs(f.length - span.length) <= 4) le = Math.max(le, phViterbi(G, f, t0, t1));
+        const lh = phViterbi(G, span, t0, t1);
+        if (log) log({ wi: u.wi, kind: 'bad', d: lh - le, span, f: bestF });
+        if (lh - le < GOP.doubt) return;
+        if (lh - le >= GOP.sure) for (let w = u.wi; w < u.wi + u.n; w++) sure[w] = true;
+      }
       const dd = phDiff(bestF, span);
       const slip = mk && dd.other === 0 && dd.subs.length && dd.subs.every(([a, b]) => phPair(a, b));
       mark(j, slip ? 'mk' : 'wr', heard ? span : '');
     });
     // the edge unit after the chain (if any) was marked above; statuses before pos are not judged
     for (const k of Object.keys(status)) if (+k < pos) delete status[k];
-    return { status, heard: heardAs, edge, frontier: lastWi, firstWi: firstWi === Infinity ? pos : firstWi, overlap: firstWi < pos || pos === 0, hits, heardN: N };
+    return { status, heard: heardAs, edge, sure, frontier: lastWi, firstWi: firstWi === Infinity ? pos : firstWi, overlap: firstWi < pos || pos === 0, hits, heardN: N };
   }
 
-  const API = { phNorm, phUnits, trackPh, phWithoutPreamble, consistent, unloop, norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
+  const API = { phLp, phNormIdx, phViterbi, phNorm, phUnits, trackPh, phWithoutPreamble, consistent, unloop, norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Recite = API;
 })(typeof self !== 'undefined' ? self : this);

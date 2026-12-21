@@ -438,7 +438,7 @@
     ev.text = Recite.unloop(ev.text);
     const text = fatiha ? ev.text : Recite.withoutPreamble(ev.text);
     const before = pos;
-    const r = qt.feed(pos, sounds ? ev.ph : Recite.prep(text), !!ev.full, performance.now() / 1000);
+    const r = qt.feed(pos, sounds ? ev.ph : Recite.prep(text), !!ev.full, performance.now() / 1000, sounds && $('gopOn').checked ? ev.lp : null);
     if (sounds && r.stop && r.stop.heard) r.stop.heard = prettyPh(r.stop.heard);
     // the model can't follow this recitation (too fast — hadr — or too noisy): most of what it hears isn't in the
     // passage here. Then Google judges, as without the model, until the model matches again.
@@ -720,7 +720,7 @@
   $('serverTest').addEventListener('click', () => { setServer(); $('serverState').textContent = '— testing…'; try { TasmiNative.testServer(); } catch (e) {} });
   if ($('serverUrl').value) $('serverBox').open = true;
   setServer();
-  ['hideT', 'voiceOn', 'quranOn', 'makharijOn'].forEach(id => {
+  ['hideT', 'voiceOn', 'quranOn', 'makharijOn', 'gopOn'].forEach(id => {
     const saved = lsGet('emuhaffiz.' + id, null); if (saved !== null) $(id).checked = saved;
     $(id).addEventListener('change', () => { lsSet('emuhaffiz.' + id, $(id).checked); if (id === 'quranOn') { lastWindowAt = 0; setLive(); } if (id === 'makharijOn') qt = null; render(); });
   });
