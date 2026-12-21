@@ -344,6 +344,7 @@
         // lp: the window's log-probabilities (sounds mode) — then its sounds are read from them, and scored (GOP)
         const G = opts && opts.ph && lp ? phLp(lp) : null;
         if (G) H = G.ph;
+        if (!(opts && opts.ph)) t = null;   // (the words model's windows are ≥ 1 s apart: no 0.9 s rule)
         const res = opts && opts.ph ? trackPh(opts.ph, pos, phWithoutPreamble(H, opts.ph, pos), cutStart, G ? { ...opts, lp: G } : opts) : track(T, pos, H, cutStart, opts);
         if (!res) return { pos, stop: null, frontier: pos - 1, quality: 0 };
         const quality = res.heardN ? res.hits / res.heardN : 0;   // how much of what it heard is in the passage here
