@@ -40,7 +40,11 @@ def units(words, chunks):
             for n, m in [(1, 1), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1), (7, 1), (1, 2), (1, 3), (1, 4), (1, 5)]:
                 if i + n > W or j + m > C:
                     continue
-                cost = 1 - difflib.SequenceMatcher(None, ''.join(alone[i:i + n]), ''.join(chunks[j:j + m])).ratio()
+                # sounds that don't match (a ratio would favour fewer, longer pieces: مَا+فِ | فِى ٱلسَّمَـٰوَٰتِ),
+                # and a little for every word or chunk joined to another — one word, one chunk is the rule
+                a, b = ''.join(alone[i:i + n]), ''.join(chunks[j:j + m])
+                same = sum(x.size for x in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks())
+                cost = len(a) + len(b) - 2 * same + 1.5 * (n - 1 + m - 1)
                 if best[i][j] + cost < best[i + n][j + m]:
                     best[i + n][j + m] = best[i][j] + cost
                     back[i + n][j + m] = (n, m)

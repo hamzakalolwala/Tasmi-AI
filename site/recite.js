@@ -339,7 +339,7 @@
         passedCount = 0;
       },
       feed(pos, H, cutStart) {
-        const res = opts && opts.ph ? trackPh(opts.ph, pos, H, cutStart, opts) : track(T, pos, H, cutStart, opts);
+        const res = opts && opts.ph ? trackPh(opts.ph, pos, phWithoutPreamble(H, opts.ph, pos), cutStart, opts) : track(T, pos, H, cutStart, opts);
         if (!res) return { pos, stop: null, frontier: pos - 1, quality: 0 };
         const quality = res.heardN ? res.hits / res.heardN : 0;   // how much of what it heard is in the passage here
         const contiguous = res.firstWi <= pos + 6;
@@ -446,6 +446,34 @@
       }
     });
     return U;
+  }
+  // basmala, isti'adha, "sadaqallahul azim" as the sounds model writes them (said around a recitation, not in it)
+  let PH_PRE = null;
+  const phPre = () => PH_PRE || (PH_PRE = ['بِسمِللَااهِررَحمَاانِررَحِۦۦم', 'ءَعُۥۥذُبِللَااهِمِنَششَيطَاانِررَجِۦۦم',
+    'صَدَقَللَااهُلعَظِۦۦم'].map(phNorm));
+  /** the heard sounds without a preamble: whole ones anywhere (a few sounds may differ), and the part of one cut off at
+   *  the window's start or end — unless the passage here contains it (al-Fatiha 1:1, an-Naml 27:30) */
+  function phWithoutPreamble(h, U, pos) {
+    h = phNorm(h);
+    const near = U.filter(u => u.wi + u.n > pos - 15 && u.wi <= pos + 25).map(u => u.forms[0]).join('');
+    for (const p of phPre()) {
+      if (near.includes(p.slice(0, 10))) continue;     // (10: also بِسۡمِ ٱللَّهِ مَجۡر۪ىٰهَا, 11:41)
+      const L = p.length, tol = Math.floor(L * 0.15);
+      for (let i = 0; i + L - tol <= h.length;) {           // whole
+        let best = null;
+        for (let e = i + L - tol; e <= Math.min(h.length, i + L + tol); e++) {
+          const d = lev(p, h.slice(i, e)); if (d <= tol && (!best || d < best.d)) best = { d, e };
+        }
+        if (best) { h = h.slice(0, i) + h.slice(best.e); } else i++;
+      }
+      for (let k = Math.min(L - 1, h.length); k >= 8; k--) { // cut at the start: its end; at the end: its start
+        if (lev(p.slice(L - k), h.slice(0, k)) <= 1) { h = h.slice(k); break; }
+      }
+      for (let k = Math.min(L - 1, h.length); k >= 8; k--) {
+        if (lev(p.slice(0, k), h.slice(h.length - k)) <= 1) { h = h.slice(0, h.length - k); break; }
+      }
+    }
+    return h;
   }
   /** edit distance of f against h[i..e] for every end e (one row per start); prefix: also f's best prefix at each e */
   function phRow(f, h, i, maxLen) {
@@ -566,6 +594,6 @@
     return { status, heard: heardAs, frontier: lastWi, firstWi: firstWi === Infinity ? pos : firstWi, overlap: firstWi < pos || pos === 0, hits, heardN: N };
   }
 
-  const API = { phNorm, phUnits, trackPh, consistent, unloop, norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
+  const API = { phNorm, phUnits, trackPh, phWithoutPreamble, consistent, unloop, norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Recite = API;
 })(typeof self !== 'undefined' ? self : this);
