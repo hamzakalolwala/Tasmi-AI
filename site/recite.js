@@ -322,9 +322,9 @@
    *  words, twice) is decided on its votes, a tie going to the reciter. Only windows continuing from pos vote.
    *  feed(pos, words, cutStart) → {pos: new pos, stop: {wi, kind} | null, frontier} */
   function tracker(T, n, opts) {
-    let good = {}, bad = {}, passedCount = 0, lastFirst = -1; const heardAs = {}, kindAs = {}, readings = {}, doubted = {}, edgeVoted = {};
+    let good = {}, bad = {}, passedCount = 0, lastFirst = -1, passedAt = null; const heardAs = {}, kindAs = {}, readings = {}, doubted = {}, edgeVoted = {}, badAt = {};
     return {
-      reset() { good = {}; bad = {}; passedCount = 0; for (const k of Object.keys(edgeVoted)) delete edgeVoted[k]; },
+      reset() { good = {}; bad = {}; passedCount = 0; passedAt = null; for (const o of [edgeVoted, badAt]) for (const k of Object.keys(o)) delete o[k]; },
       /** the reciter is past this word (accepted, or corrected) */
       accept(wi) { good[wi] = 99; bad[wi] = 0; },
       /** what the windows said about this word so far */
@@ -335,10 +335,12 @@
       doubt(wi) { if (doubted[wi]) return false; doubted[wi] = true; bad[wi] = Math.min(bad[wi] || 0, 1); return true; },
       /** forget the votes from here on (after a correction: the reciter says it again) */
       forget(from) {
-        for (const o of [good, bad, readings, doubted, edgeVoted]) for (const k of Object.keys(o)) if (+k >= from) delete o[k];
-        passedCount = 0;
+        for (const o of [good, bad, readings, doubted, edgeVoted, badAt]) for (const k of Object.keys(o)) if (+k >= from) delete o[k];
+        passedCount = 0; passedAt = null;
       },
-      feed(pos, H, cutStart) {
+      /** t: when the window was heard (seconds; optional). With windows every 0.3 s, neighbours hear almost the same
+       *  audio — so a wrong/missing vote, and "moved past", count again for a word only 0.9 s after the last one */
+      feed(pos, H, cutStart, t) {
         const res = opts && opts.ph ? trackPh(opts.ph, pos, phWithoutPreamble(H, opts.ph, pos), cutStart, opts) : track(T, pos, H, cutStart, opts);
         if (!res) return { pos, stop: null, frontier: pos - 1, quality: 0 };
         const quality = res.heardN ? res.hits / res.heardN : 0;   // how much of what it heard is in the passage here
@@ -357,16 +359,21 @@
           else if (okAfter(wi) && (wi > pos || res.overlap)) {
             // clear evidence — 3+ right words heard after it in this window — counts twice: stop now, not a window later
             const after = Object.entries(res.status).filter(([x, s2]) => +x > wi && s2 === 'ok').length;
-            bad[wi] = (bad[wi] || 0) + (after >= 3 ? 2 : 1); kindAs[wi] = st;
-            if (res.heard[wi]) { heardAs[wi] = res.heard[wi]; (readings[wi] = readings[wi] || []).push(res.heard[wi]); }
+            const fresh = t == null || badAt[wi] == null || t - badAt[wi] >= 0.9;
+            if (fresh) { bad[wi] = (bad[wi] || 0) + (after >= 3 ? 2 : 1); badAt[wi] = t; } else bad[wi] = Math.max(bad[wi] || 0, after >= 3 ? 2 : 1);
+            kindAs[wi] = st;
+            if (res.heard[wi]) { heardAs[wi] = res.heard[wi]; if (fresh) (readings[wi] = readings[wi] || []).push(res.heard[wi]); }
           }
         }
         const okRun = Object.entries(res.status).filter(([x, st]) => +x >= res.firstWi && st === 'ok').length;
         // the windows resume after pos: just after it (≤6 words on, 3+ right), or — a big skip (an ayah or more) — further
         // on with 4+ right words; twice in a row at about the same place
         const resumes = res.firstWi > pos && ((res.firstWi - pos <= 6 && okRun >= 3) || (res.firstWi - pos <= 40 && okRun >= 4));
-        passedCount = resumes && (passedCount === 0 || Math.abs(res.firstWi - lastFirst) <= 4) ? passedCount + (okRun >= 5 ? 2 : 1) : 0;
-        lastFirst = resumes ? res.firstWi : -1;
+        // (judged on windows ≥ 0.9 s apart: the ones between neither add nor reset)
+        if (t == null || passedAt == null || t - passedAt >= 0.9) {
+          passedCount = resumes && (passedCount === 0 || Math.abs(res.firstWi - lastFirst) <= 4) ? passedCount + (okRun >= 5 ? 2 : 1) : 0;
+          lastFirst = resumes ? res.firstWi : -1; passedAt = t;
+        }
         while (pos < n) {
           const g = good[pos] || 0, b = bad[pos] || 0, passed = passedCount >= 2 && pos < res.firstWi;
           // a tie goes to the reciter once a window heard it right (one window may have mis-split the word)
@@ -581,7 +588,12 @@
       const r = rows(edgeEnd.j, edgeEnd.i), e = N - edgeEnd.i;
       // (it shows the reciter went on, but is no vote that the word was said right: its end isn't heard yet — with a
       // window every 0.3 s most windows end inside a word, and these half-words outvoted a wrong haraka at its end)
-      if (r.pre[e] === 0 && e >= 3) { mark(edgeEnd.j, 'ok'); hits += e; const u = U[u0 + edgeEnd.j]; for (let w = u.wi; w < u.wi + u.n; w++) edge.push(w); }
+      if (r.pre[e] === 0 && e >= 3) {
+        mark(edgeEnd.j, 'ok'); hits += e;
+        const u = U[u0 + edgeEnd.j], tail = h.slice(edgeEnd.i);
+        // the whole word heard (the last of an ayah before the breath is always at the window's end): a vote as usual
+        if (!u.forms.includes(tail)) for (let w = u.wi; w < u.wi + u.n; w++) edge.push(w);
+      }
       at = edgeEnd.j * Wd + edgeEnd.i;
     } else at = bj * Wd + N;
     const chain = [];

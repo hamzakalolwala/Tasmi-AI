@@ -438,7 +438,7 @@
     ev.text = Recite.unloop(ev.text);
     const text = fatiha ? ev.text : Recite.withoutPreamble(ev.text);
     const before = pos;
-    const r = qt.feed(pos, sounds ? ev.ph : Recite.prep(text), !!ev.full);
+    const r = qt.feed(pos, sounds ? ev.ph : Recite.prep(text), !!ev.full, performance.now() / 1000);
     if (sounds && r.stop && r.stop.heard) r.stop.heard = prettyPh(r.stop.heard);
     // the model can't follow this recitation (too fast — hadr — or too noisy): most of what it hears isn't in the
     // passage here. Then Google judges, as without the model, until the model matches again.
