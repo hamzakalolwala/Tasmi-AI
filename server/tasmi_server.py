@@ -271,7 +271,7 @@ def main():
                 print(f'{time.strftime("%H:%M:%S")}  slow check: {ms} ms (is the Mac busy, hot, or asleep?)', flush=True)
             self._send(200, {'text': '' if ears.kind == 'phonemes' else text, 'ph': text if ears.kind == 'phonemes' else None,
                              'ms': ms, 'model': ears.name,
-                             'sec': round(len(pcm) / 32000, 2), 'full': len(pcm) >= WINDOW_BYTES * 0.98})
+                             'sec': round(len(pcm) / 32000, 2), 'full': len(pcm) >= 32000 * getattr(ears, 'window', 8) * 0.98})
 
         def log_message(self, fmt, *args):
             pass                                           # quiet: one request a second

@@ -322,9 +322,9 @@
    *  words, twice) is decided on its votes, a tie going to the reciter. Only windows continuing from pos vote.
    *  feed(pos, words, cutStart) → {pos: new pos, stop: {wi, kind} | null, frontier} */
   function tracker(T, n, opts) {
-    let good = {}, bad = {}, passedCount = 0, lastFirst = -1; const heardAs = {}, kindAs = {}, readings = {}, doubted = {};
+    let good = {}, bad = {}, passedCount = 0, lastFirst = -1; const heardAs = {}, kindAs = {}, readings = {}, doubted = {}, edgeVoted = {};
     return {
-      reset() { good = {}; bad = {}; passedCount = 0; },
+      reset() { good = {}; bad = {}; passedCount = 0; for (const k of Object.keys(edgeVoted)) delete edgeVoted[k]; },
       /** the reciter is past this word (accepted, or corrected) */
       accept(wi) { good[wi] = 99; bad[wi] = 0; },
       /** what the windows said about this word so far */
@@ -335,7 +335,7 @@
       doubt(wi) { if (doubted[wi]) return false; doubted[wi] = true; bad[wi] = Math.min(bad[wi] || 0, 1); return true; },
       /** forget the votes from here on (after a correction: the reciter says it again) */
       forget(from) {
-        for (const o of [good, bad, readings, doubted]) for (const k of Object.keys(o)) if (+k >= from) delete o[k];
+        for (const o of [good, bad, readings, doubted, edgeVoted]) for (const k of Object.keys(o)) if (+k >= from) delete o[k];
         passedCount = 0;
       },
       feed(pos, H, cutStart) {
@@ -346,7 +346,14 @@
         const okAfter = wi => Object.entries(res.status).some(([x, s2]) => +x > wi && s2 === 'ok');
         for (const [k, st] of Object.entries(res.status)) {
           const wi = +k; if (wi < pos || !contiguous || wi > pos + 15) continue;
-          if (st === 'ok') good[wi] = (good[wi] || 0) + 1;
+          if (st === 'ok') {
+            // heard only up to the window's end (its start right, its end not heard yet): no vote — pos would move past
+            // it at once, and a wrong haraka at its end, heard a moment later, was never judged (windows every 0.3 s
+            // mostly end inside a word). Once the windows have moved past it with nothing wrong heard, it is let go.
+            const atEdge = res.edge && res.edge.includes(wi);
+            // (the passage's last unit is always at the window's end: nothing comes after it)
+            if (!atEdge || res.edge.includes(n - 1)) good[wi] = (good[wi] || 0) + 1; else edgeVoted[wi] = true;
+          }
           else if (okAfter(wi) && (wi > pos || res.overlap)) {
             // clear evidence — 3+ right words heard after it in this window — counts twice: stop now, not a window later
             const after = Object.entries(res.status).filter(([x, s2]) => +x > wi && s2 === 'ok').length;
@@ -364,6 +371,7 @@
           const g = good[pos] || 0, b = bad[pos] || 0, passed = passedCount >= 2 && pos < res.firstWi;
           // a tie goes to the reciter once a window heard it right (one window may have mis-split the word)
           if (g > b || (g >= 1 && g >= b)) { pos++; continue; }
+          if (passed && b === 0 && edgeVoted[pos]) { pos++; continue; }   // heard right up to a window's end, then moved past
           if (b >= 2 || (passed && b >= 1) || (passed && g === 0 && b === 0)) return { pos, stop: { wi: pos, kind: b ? (kindAs[pos] === 'mk' ? 'mk' : heardAs[pos] ? 'wr' : 'ms') : 'ms', heard: heardAs[pos] || '' }, frontier: res.frontier, quality };
           break;
         }
@@ -407,7 +415,9 @@
   function phNorm(s) {
     return String(s || '').replace(/ٲ/g, 'ء').replace(/۾/g, 'م').replace(PH_DROP, '').replace(/\s+/g, '')
       .replace(/([اۥۦں])\1+/g, '$1')            // long vowel / ghunna: any length is one
-      .replace(/(.)\1{2,}/g, '$1$1');           // a held letter (ghunna on a doubled م/ن) is a doubled letter
+      .replace(/(.)\1{2,}/g, '$1$1')            // a held letter (ghunna on a doubled م/ن) is a doubled letter
+      .replace(/َ([يو])\1(?![َُِاۥۦ]|$)/g, 'َ$1');   // madd al-leen held at a stop (ٱلۡغَيۡظِ → غَييظ): a doubled ي/و
+                                                       // before a consonant is no shadda (that is followed by a vowel)
   }
   const PH_VOWEL = 'َُِ';
   // letters that sound alike (makharij slips): a word heard only with these swapped is a makharij slip
@@ -559,7 +569,7 @@
       }
     }
     if (best <= 0) return null;
-    const status = {}, heardAs = {}; let firstWi = Infinity, lastWi = -1, hits = 0;
+    const status = {}, heardAs = {}, edge = []; let firstWi = Infinity, lastWi = -1, hits = 0;
     const mark = (j, st, text) => {
       const u = U[u0 + j];
       for (let w = u.wi; w < u.wi + u.n; w++) { status[w] = st; if (text != null) heardAs[w] = text; }
@@ -569,7 +579,9 @@
     if (edgeEnd) {
       // the cut unit: right if what was heard is its start exactly; otherwise not judged (the window cut it)
       const r = rows(edgeEnd.j, edgeEnd.i), e = N - edgeEnd.i;
-      if (r.pre[e] === 0 && e >= 3) { mark(edgeEnd.j, 'ok'); hits += e; }
+      // (it shows the reciter went on, but is no vote that the word was said right: its end isn't heard yet — with a
+      // window every 0.3 s most windows end inside a word, and these half-words outvoted a wrong haraka at its end)
+      if (r.pre[e] === 0 && e >= 3) { mark(edgeEnd.j, 'ok'); hits += e; const u = U[u0 + edgeEnd.j]; for (let w = u.wi; w < u.wi + u.n; w++) edge.push(w); }
       at = edgeEnd.j * Wd + edgeEnd.i;
     } else at = bj * Wd + N;
     const chain = [];
@@ -592,7 +604,7 @@
     });
     // the edge unit after the chain (if any) was marked above; statuses before pos are not judged
     for (const k of Object.keys(status)) if (+k < pos) delete status[k];
-    return { status, heard: heardAs, frontier: lastWi, firstWi: firstWi === Infinity ? pos : firstWi, overlap: firstWi < pos || pos === 0, hits, heardN: N };
+    return { status, heard: heardAs, edge, frontier: lastWi, firstWi: firstWi === Infinity ? pos : firstWi, overlap: firstWi < pos || pos === 0, hits, heardN: N };
   }
 
   const API = { phNorm, phUnits, trackPh, phWithoutPreamble, consistent, unloop, norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
