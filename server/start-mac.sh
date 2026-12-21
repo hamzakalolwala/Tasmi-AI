@@ -12,7 +12,7 @@ fi
 if [ ! -d venv ]; then echo "First time: setting up (a few minutes)…"; python3 -m venv venv; fi
 . venv/bin/activate
 python3 -m pip install -q --upgrade pip
-python3 -m pip install -q torch transformers numpy
+python3 -m pip install -q torch transformers numpy coremltools
 curl -fsSL -o tasmi_server.py "https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/$BRANCH/server/tasmi_server.py"
 curl -fsSL -o phonemes.py "https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/$BRANCH/server/phonemes.py"
 # public models: don't send a saved (maybe expired) Hugging Face login

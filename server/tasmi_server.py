@@ -70,20 +70,30 @@ def looping(ids, n0):
 
 
 class SoundEars:
-    """the Quran phoneme model (phonemes.py): writes the sounds recited; the app checks them against the passage"""
+    """the Quran phoneme model (phonemes.py): writes the sounds recited; the app checks them against the passage.
+    On a Mac with coremltools: the Core ML copy for a fixed window (`window` s, ~3x faster: a check every ~0.3 s on an
+    M1 with 6 s); otherwise PyTorch on the last 8 s."""
     kind = 'phonemes'
 
-    def __init__(self, device=None, half=False):
+    def __init__(self, device=None, half=False, window=6.0, coreml=True):
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        from phonemes import Phonemes, MODEL
-        self.p = Phonemes(device, half=half)
+        from phonemes import Phonemes, CoreMLPhonemes, MODEL
+        self.p = None
+        if coreml and sys.platform == 'darwin' and device in (None, 'coreml'):
+            try:
+                self.p = CoreMLPhonemes(window)
+                self.window = window
+            except Exception as e:
+                print(f'(Core ML not used: {e} — the slower PyTorch model listens)', flush=True)
+        if self.p is None:
+            self.p, self.window = Phonemes(device, half=half), 8.0
         self.name, self.device, self.lock = MODEL, self.p.device, threading.Lock()
         self.transcribe(b'\x00\x00' * 16000)              # warm up
 
     def transcribe(self, pcm):
         import numpy as np
         audio = np.frombuffer(pcm, dtype='<i2').astype(np.float32) / 32768.0
-        audio = audio[-16000 * 8:]                          # 8 s: as simulated; ~1.1 s on an M1
+        audio = audio[-int(16000 * self.window):]
         if len(audio) < 1600 or (float(np.sqrt(np.mean(audio[-16000 * 3:] ** 2))) < 0.004 and float(np.abs(audio).max()) < 0.05):
             return ''
         with self.lock:
@@ -169,6 +179,8 @@ def main():
                          'words: a Whisper model writing words (--model)')
     ap.add_argument('--model', default=os.environ.get('TASMI_MODEL', DEFAULT_MODEL))
     ap.add_argument('--port', type=int, default=8765)
+    ap.add_argument('--window', type=float, default=6.0, help='sounds model on Core ML: seconds per check (6: ~0.3 s a check on an M1)')
+    ap.add_argument('--no-coreml', action='store_true', help='sounds model: PyTorch instead of Core ML')
     ap.add_argument('--device', default=None, help='mps / cuda / cpu (default: the fastest available)')
     ap.add_argument('--context', type=int, default=10, help='seconds of audio the model takes in (Whisper: 30; 10 is ~3x faster)')
     ap.add_argument('--half', action='store_true', help='half precision on the GPU (faster, but can give empty text on Apple GPUs)')
@@ -189,12 +201,15 @@ def main():
     t0 = time.time()
     if a.ears == 'sounds':
         print('Loading the Quran sounds model …', flush=True)
-        ears = SoundEars(a.device, a.half)
+        ears = SoundEars(a.device, a.half, a.window, not a.no_coreml)
     else:
         print(f'Loading {a.model} …', flush=True)
         ears = Ears(a.model, a.device, a.context, a.half)
-    t1 = time.time(); ears.transcribe(b'\x00\x01' * 16000 * 8); per = time.time() - t1
-    print(f'Ready on {ears.device} ({"Apple GPU" if ears.device == "mps" else ears.device}) in {time.time() - t0:.0f} s — one 8 s check takes {per:.2f} s here.', flush=True)
+    sec = getattr(ears, 'window', 8)
+    noise = (__import__('numpy').random.default_rng(1).standard_normal(int(16000 * sec)) * 3000).astype('<i2').tobytes()
+    ears.transcribe(noise); t1 = time.time(); ears.transcribe(noise); per = time.time() - t1
+    where = {'mps': 'Apple GPU', 'coreml': 'Core ML'}.get(ears.device, ears.device)
+    print(f'Ready on {where} in {time.time() - t0:.0f} s — one {sec:g} s check takes {per:.2f} s here.', flush=True)
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code, obj):

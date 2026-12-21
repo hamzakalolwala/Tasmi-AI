@@ -22,7 +22,7 @@ rm -rf "$TMP"
 if [ ! -d venv ]; then echo "First time: setting up Python (a few minutes)…"; python3 -m venv venv; fi
 . venv/bin/activate
 python3 -m pip install -q --upgrade pip
-python3 -m pip install -q torch transformers numpy
+python3 -m pip install -q torch transformers numpy coremltools
 # public models: don't send a saved (maybe expired) Hugging Face login
 unset HF_TOKEN HUGGING_FACE_HUB_TOKEN
 export HF_HUB_DISABLE_IMPLICIT_TOKEN=1
