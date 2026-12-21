@@ -421,7 +421,7 @@
     S.forEach((a, ai) => {
       const rows = phon(a.sn, a.an); if (!rows || !first.has(ai)) return;
       let k = 0;
-      for (const [n, w, alone] of rows) {
+      for (const [n, w, alone, ...splits] of rows) {
         const forms = [phNorm(w)];
         if (alone) {
           const al = phNorm(alone); forms.push(al);
@@ -434,6 +434,8 @@
           }
           if (bl >= 2) forms.push(al.slice(0, ba) + w0.slice(bw), w0.slice(0, bw) + al.slice(ba));
         }
+        // a unit of 2+ words said with a stop between them (at a waqf mark inside it, or a breath)
+        for (const sp of splits) forms.push(phNorm(sp));
         // a stop after the unit may drop its last vowel (and tanween's ن)
         for (const f of forms.slice()) {
           if (PH_VOWEL.includes(f.slice(-1))) forms.push(f.slice(0, -1));

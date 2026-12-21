@@ -83,7 +83,7 @@ class SoundEars:
     def transcribe(self, pcm):
         import numpy as np
         audio = np.frombuffer(pcm, dtype='<i2').astype(np.float32) / 32768.0
-        audio = audio[-16000 * 10:]
+        audio = audio[-16000 * 8:]                          # 8 s: as simulated; ~1.1 s on an M1
         if len(audio) < 1600 or (float(np.sqrt(np.mean(audio[-16000 * 3:] ** 2))) < 0.004 and float(np.abs(audio).max()) < 0.05):
             return ''
         with self.lock:

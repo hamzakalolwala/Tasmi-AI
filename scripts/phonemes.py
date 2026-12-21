@@ -2,7 +2,9 @@
   site/phon/N.json = one entry per ayah: [[n, wasl, alone], ...] one entry per unit — n display words that are recited
   as one unit (usually 1; 2+ when the sounds merge across words: مِنۢ بَيْتِكَ = "مِ۾۾۾بَيتِكَ"), `wasl` the unit's sounds
   inside the ayah recited without a stop, `alone` its sounds recited on its own (starting after a stop: hamzat al-wasl
-  said; ending in a stop: no final vowel) — omitted when the same.
+  said; ending in a stop: no final vowel) — omitted when the same, unless splits follow; then for a unit of 2+ words,
+  its sounds with a stop between them, one per place (تَذۡكِرَةٞۖ فَمَن شَآءَ: "تَذكِرَه" + "فَمَںشَااااءَ" — a reciter
+  stops at the waqf mark there, while the sounds join the three words in wasl).
 Sounds are quran_transcript's phonetic script (Hafs), the alphabet the phoneme model writes. Display words are
 site/words/N.json's, which split the ayah like quran_transcript's Uthmani text.
 
@@ -51,6 +53,21 @@ def units(words, chunks):
     return out[::-1]
 
 
+def part(words, chunks, lo, hi):
+    """the sounds of words[lo:hi] in this recitation of `words` (whose sounds are `chunks`)"""
+    return ''.join(''.join(chunks[j:j + m]) for i, n, j, m in units(words, chunks) if lo <= i and i + n <= hi)
+
+
+def splits(uw, i, n):
+    """the unit uw[i:i+n] said with a stop after each of its inner words: the ayah up to there said and stopped, the
+    rest started afresh — so the context on the unit's outer sides stays as in the ayah"""
+    out = []
+    for b in range(i + 1, i + n):
+        pre, post = uw[:b], uw[b:]
+        out.append(part(pre, ph(' '.join(pre)).split(), i, b) + part(post, ph(' '.join(post)).split(), 0, i + n - b))
+    return out
+
+
 def surah(s):
     words = json.load(open(os.path.join(site, 'words', f'{s}.json'), encoding='utf-8'))
     out = []
@@ -64,7 +81,8 @@ def surah(s):
         for i, n, j, m in units(uw, chunks):
             w = ''.join(chunks[j:j + m])
             alone = ph(' '.join(uw[i:i + n])).replace(' ', '')
-            row.append([n, w] if alone == w else [n, w, alone])
+            sp = [x for x in dict.fromkeys(splits(uw, i, n)) if x and x != w] if n > 1 else []
+            row.append([n, w, alone, *sp] if sp else [n, w] if alone == w else [n, w, alone])
         out.append(row)
     return out
 

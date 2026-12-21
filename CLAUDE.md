@@ -143,7 +143,7 @@ base on CPU: every word followed with Google silent; a skipped ayah 3 → "You s
 SOUNDS MODEL (v30, Hamza: "it takes too long to de-highlight and didn't catch my mistakes"; plan: check against the
 expected words instead of free transcription): the Mac server's default ears are now `--ears sounds` —
 server/phonemes.py runs uabbas79/quran-phoneme-w2v-bert (Wav2Vec2BertForCTC, MIT; own feature code, no torchaudio)
-and /transcribe returns `ph`: the greedy phoneme string of the last 10 s in quran_transcript's phonetizer alphabet.
+and /transcribe returns `ph`: the greedy phoneme string of the last 8 s (~1.1 s on Hamza's M1 Mac mini) in quran_transcript's phonetizer alphabet.
 site/phon/N.json (scripts/phonemes.py, `python3 -I scripts/phonemes.py site`) holds each ayah's expected sounds as
 units `[nWords, wasl, alone?]` (idgham joins words into one unit). recite.js: `phNorm`, `phUnits` (forms: wasl, alone,
 hybrids, final vowel / vowel+ن dropped), `trackPh` (DP from the window's end: a heard unit gains max(L−2.5·edits,
@@ -152,7 +152,12 @@ tracker.feed uses it when created with `{ph}`. app.js window_: `ev.ph` → sound
 and MainActivity pass `ph` on. Measured: PER 0.16% on 8 s windows; whole Quran recited correctly (expected sounds)
 0 false stops, every surah finishes; al-Mulk 1–12 Husary clean / room / phone: 0 false stops, wrong 39/40 (median
 1.8 s), skip 39/40, wrong haraka 31/40, makharij 21/27 (final-haraka changes at a word's end are the misses: a pause
-drops it). ~1.6 s per window on a container CPU (Mac MPS faster). Minshawy windows not simulated yet.
+drops it). Minshawy clean: 0 false stops, wrong 39/40, skip 39/40, haraka 35/40, makharij 27/27.
+HUSAIN'S RECORDINGS (Hamza's ~/Downloads on the Mac mini, 100 WhatsApp mp3s, ~24 h, a whole khatm by his teacher
+Husain): live-style windows (8 s every 1 s, tasmi-eval/windows_many.py on the Mac) replayed through the tracker: every
+false stop was at a waqf mark INSIDE a unit the phonetizer joins (تَذۡكِرَةٞۖ فَمَن شَآءَ, عَمَلٗاۚ وَهُوَ) — he stops there,
+the unit only had wasl sounds → v31: phon units of 2+ words carry `splits` (scripts/phonemes.py: the ayah said up to
+the inner word and stopped + the rest started afresh), phUnits adds them as forms. ~1.1 s per window on the M1.
 
 ## Deploy
 Copy `site/` to the root of the `gh-pages` branch (delete files no longer in `site/`) and push; Pages rebuilds in ~1 min.
