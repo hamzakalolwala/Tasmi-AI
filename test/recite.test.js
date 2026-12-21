@@ -280,3 +280,17 @@ test('sounds model: a right recitation moves on; a skipped word, a wrong vowel a
   const mk = run((a, b) => U.slice(a, b).map((u, k) => a + k === si ? u.forms[0].replace('صِ', 'سِ') : u.forms[0]).join(''));
   assert.ok(mk.stop && mk.stop.wi === U[si].wi && mk.stop.kind === 'mk', JSON.stringify(mk.stop));
 });
+
+test('sounds model: a basmala / isti\'adha said before the passage is ignored, but not one that is in the passage', () => {
+  // قَدۡ سَمِعَ (58:1) after the basmala: the basmala's سمِ…للَاه must not read as سَمِعَ ٱللَّهُ said wrong
+  const P = passageOf(58, 1, 2), U = soundsOf(P);
+  const out = R.phWithoutPreamble('بِسمِللَااهِررَحمَاانِررَحِۦۦۦۦمقَدڇسَمِعَلَا', U, 0);
+  assert.ok(out.startsWith('قَد'), out);
+  assert.ok(R.phWithoutPreamble('مِللَااهِررَحمَاانِررَحِۦۦمقَدڇسَمِعَ', U, 0).startsWith('قَد'));   // cut at the window's start
+  // al-Fatiha 1:1 is the basmala; 16:98 holds most of the isti'adha: kept
+  const F = soundsOf(passageOf(1, 1, 2));
+  assert.ok(R.phWithoutPreamble('بِسمِللَااهِررَحمَاانِررَحِۦۦۦۦم', F, 2).includes('بِسمِ'));
+  const N = soundsOf(passageOf(16, 98, 98)), mid = Math.floor(N[N.length - 1].wi / 2);
+  const istiadha = N.slice(-6).map(u => u.forms[0]).join('');
+  assert.strictEqual(R.phWithoutPreamble(istiadha, N, mid), R.phNorm(istiadha));
+});

@@ -457,7 +457,8 @@
     h = phNorm(h);
     const near = U.filter(u => u.wi + u.n > pos - 15 && u.wi <= pos + 25).map(u => u.forms[0]).join('');
     for (const p of phPre()) {
-      if (near.includes(p.slice(0, 10))) continue;     // (10: also بِسۡمِ ٱللَّهِ مَجۡر۪ىٰهَا, 11:41)
+      // (10: also بِسۡمِ ٱللَّهِ مَجۡر۪ىٰهَا 11:41; its end: فَٱسۡتَعِذۡ بِٱللَّهِ مِنَ ٱلشَّيۡطَٰنِ ٱلرَّجِيمِ 16:98, ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ 41:2)
+      if (near.includes(p.slice(0, 10)) || near.includes(p.slice(-10))) continue;
       const L = p.length, tol = Math.floor(L * 0.15);
       for (let i = 0; i + L - tol <= h.length;) {           // whole
         let best = null;
