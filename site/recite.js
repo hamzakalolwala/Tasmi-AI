@@ -869,7 +869,7 @@
       if (n > 0) for (let q = 0; q < x0; q++) markW(u.wi + q, 'ms');
       const markU = (st, text) => { for (let w = u.wi + x0; w < u.wi + u.n; w++) markW(w, st, text); };
       for (const f of formsAt(u, x0)) { const dd = phDiff(f, span); const c = dd.subs.length + dd.other; if (c < bd) { bd = c; bestF = f; } }
-      if (spans) spans.push({ u: u0 + j, i, e, bd });   // (opts.spans: where each unit is in the heard sounds)
+      if (spans && !x0) spans.push({ u: u0 + j, i, e, bd });   // (opts.spans: where each unit is in the heard sounds)
       const startEdge = cutStart && n === 0 && i < 3;      // the window may have cut its start
       if (bd === 0) {
         // heard without its last vowel (a stop — or the model missed a vowel said softly): score the vowels on its frames
