@@ -130,7 +130,7 @@ public class MainActivity extends Activity {
                     }
                 } catch (Exception ignored) { }
                 netBusy.set(false);
-                long wait = Math.max(30, 1000 - (android.os.SystemClock.elapsedRealtime() - started));
+                long wait = 30;   // the Mac server: back to back (a check takes ~0.3 s there)
                 ui.postDelayed(liveTick, wait);
             });
             return;

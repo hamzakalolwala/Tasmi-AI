@@ -178,6 +178,11 @@ wait). A unit heard right but without its last vowel (`phFinalVowel`): the other
 one; clearly more likely (> 2.5) and said (vs no vowel > −4) → 'wr'; more likely but hardly said → no vote (the two
 frame phases of 0.3 s windows alternate). Measured on al-Mulk 6 s / 0.3 s (scratchpad phsim_lp): mishearings score
 0–3 (90% ≤ 10), wrong words 50–130, wrong vowels 9–20, makharij 10–16. Without lp (old server) all is as before.
+v36, from Hamza's first v35 Mac log (Fatiha): mac.js waited 1 s between checks (windows 1 s apart although a check
+took 0.32 s) → back to back (30 ms; MainActivity too, with the Mac server). GOP "not sure" (< doubt) gave no vote:
+ٱهۡدِنَا heard 6× as ءَهدِنَا sat unvoted until a cut window called it skipped (twice) → not sure = right. ≥ GOP.certain
+(25: only a different word) = 2 votes, one window stops. Sounds mode never hands judging to Google (`weak`): his talk
+between ayat dropped the match to 26% and Google then stopped on ٱلۡمَغۡضُوبِ said right.
 
 ## Deploy
 Copy `site/` to the root of the `gh-pages` branch (delete files no longer in `site/`) and push; Pages rebuilds in ~1 min.

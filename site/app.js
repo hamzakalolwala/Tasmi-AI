@@ -444,7 +444,9 @@
     // passage here. Then Google judges, as without the model, until the model matches again.
     if (sounds ? ev.ph.length >= 12 : Recite.prep(text).length >= 3) { quality.push(r.quality || 0); if (quality.length > 5) quality.shift(); }
     const avg = quality.length >= 3 ? quality.reduce((a, b) => a + b, 0) / quality.length : 1;
-    if (!weak && avg < 0.4) { weak = true; addLog({ heard: ev.text, result: `Quran model can't follow here (matched ${Math.round(avg * 100)}%) — Google listens` }); }
+    // (not for the sounds model: it follows any speed, and a low match there is talk between ayat — Google judging
+    // then stopped on words said right)
+    if (!weak && !sounds && avg < 0.4) { weak = true; addLog({ heard: ev.text, result: `Quran model can't follow here (matched ${Math.round(avg * 100)}%) — Google listens` }); }
     else if (weak && avg >= 0.55) { weak = false; qt.forget(pos); addLog({ heard: ev.text, result: `Quran model follows again (matched ${Math.round(avg * 100)}%)` }); }
     if (weak) { lastWindowAt = 0; return render(); }
     if (!quranLive()) { googleDone = (googleDone + ' ' + heardFinal + ' ' + interim).trim().split(/\s+/).slice(-40).join(' '); heardFinal = ''; interim = ''; googleNow = ''; }

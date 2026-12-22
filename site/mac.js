@@ -78,7 +78,7 @@
       }
     } catch (e) { sentUpTo = -1; report('the Tasmi server on this computer is not answering'); }
     busy = false;
-    schedule(Math.max(30, 1000 - (performance.now() - t0)));          // back to back, at most once a second
+    schedule(30);                                                    // back to back (a check takes ~0.3 s with Core ML)
   }
   function schedule(ms) { clearTimeout(timer); timer = live ? setTimeout(tick, ms) : null; }
 

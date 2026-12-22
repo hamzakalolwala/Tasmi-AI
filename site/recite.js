@@ -365,7 +365,8 @@
             const after = Object.entries(res.status).filter(([x, s2]) => +x > wi && s2 === 'ok').length;
             // (the per-frame scores leave no doubt — a mishearing scores near the expected sounds — : counts at once)
             const fresh = t == null || badAt[wi] == null || t - badAt[wi] >= 0.9 || !!(res.sure && res.sure[wi]);
-            if (fresh) { bad[wi] = (bad[wi] || 0) + (after >= 3 ? 2 : 1); badAt[wi] = t; } else bad[wi] = Math.max(bad[wi] || 0, after >= 3 ? 2 : 1);
+            const v = after >= 3 || (res.sure && res.sure[wi] === 2) ? 2 : 1;
+            if (fresh) { bad[wi] = (bad[wi] || 0) + v; badAt[wi] = t; } else bad[wi] = Math.max(bad[wi] || 0, v);
             kindAs[wi] = st;
             if (res.heard[wi]) { heardAs[wi] = res.heard[wi]; if (fresh) (readings[wi] = readings[wi] || []).push(res.heard[wi]); }
           }
@@ -608,7 +609,8 @@
   // 0–3 (90%: ≤ 10); a wrong word 50–130, a wrong vowel 9–20, a makharij slip 10–16. A last vowel not said at a stop
   // scores `said` ≤ −5.7.)
   const UNSURE = {};
-  const GOP = { vowel: 2.5, said: -4, doubt: 5, sure: 8 };
+  // certain: only a different word scores this far from the expected one (mishearings ≤ ~10) — one window stops
+  const GOP = { vowel: 2.5, said: -4, doubt: 5, sure: 8, certain: 25 };
   /** the frames of h[i..e) (h = phNormIdx(G.ph).s): from just after the letter before it to the letter after it */
   function phFrames(G, map, i, e) {
     const fr = k => G.at[map.idx[k]];
@@ -746,8 +748,9 @@
         let le = -Infinity; for (const f of u.forms) if (Math.abs(f.length - span.length) <= 4) le = Math.max(le, phViterbi(G, f, t0, t1));
         const lh = phViterbi(G, span, t0, t1);
         if (log) log({ wi: u.wi, kind: 'bad', d: lh - le, span, f: bestF });
-        if (lh - le < GOP.doubt) return;
-        if (lh - le >= GOP.sure) for (let w = u.wi; w < u.wi + u.n; w++) sure[w] = true;
+        // (not sure: counted right — no vote at all left the word stuck until a later window called it skipped)
+        if (lh - le < GOP.doubt) { mark(j, 'ok'); hits += span.length; return; }
+        if (lh - le >= GOP.sure) for (let w = u.wi; w < u.wi + u.n; w++) sure[w] = lh - le >= GOP.certain ? 2 : 1;
       }
       const dd = phDiff(bestF, span);
       const slip = mk && dd.other === 0 && dd.subs.length && dd.subs.every(([a, b]) => phPair(a, b));
