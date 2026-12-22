@@ -383,6 +383,7 @@
           // windows every 0.3 s: he is past pos when they say so for 0.9 s (or 5+ right words at once; 1.5 s for a big
           // skip: the phrase may come again there); two right words just after pos count too, after 1.8 s. A window in
           // between that shows less (a word cut at its start) doesn't start it over — one that hears pos itself does
+          const since = x => x == null ? -1 : t - x + 1e-6;
           const dist = res.firstWi - pos, few = dist > 0 && dist <= 3 && okRun >= 2 && res.hits >= 8;
           if (ev && (t - ev.last > 2.5 || res.status[pos] === 'ok')) ev = null;
           if (resumes || few) {
@@ -390,8 +391,10 @@
             ev.at = res.firstWi; ev.last = t;
             if (resumes && ev.many == null) ev.many = t;
           }
-          const since = x => x == null ? -1 : t - x + 1e-6;
-          past = !!ev && (resumes || few) && ((dist <= 6 && okRun >= 5) || since(ev.many) >= (dist <= 6 ? 0.9 : 1.5) || (dist <= 3 && since(ev.t0) >= 1.8));
+          // (the passage's end heard, and not this word just before it: nothing more is coming)
+          const over = res.ended && dist > 0 && dist <= 3 && res.hits >= 6;
+          if (over && !ev) ev = { t0: t, many: null, at: res.firstWi, last: t }; else if (over) ev.last = t;
+          past = (over && since(ev.t0) >= 0.3) || !!ev && (resumes || few) && ((dist <= 6 && okRun >= 5) || since(ev.many) >= (dist <= 6 ? 0.9 : 1.5) || (dist <= 3 && since(ev.t0) >= 1.8));
         }
         while (pos < n) {
           const g = good[pos] || 0, b = bad[pos] || 0, passed = past && pos < res.firstWi;
@@ -481,8 +484,12 @@
           if (ta(words[n - 1])) for (const f of fs) {
             if (/[َا]ه$/.test(f)) out.push(f.slice(0, -1) + 'ت');
             if (/ت[َُِ]ن?$/.test(f)) out.push(f.replace(/ت[َُِ]ن?$/, 'ه'));
+            if (/تَن$/.test(f)) out.push(f.slice(0, -1) + 'ا');         // (ةٗ as ـَتَا: زِينَةٗۚ in Husain's recitation)
           }
-          if (words.slice(0, -1).some(ta)) for (const f of fs) if (/[َا]ه(?![َُِاۥۦ]|$)/.test(f)) out.push(f.replace(/([َا])ه(?![َُِاۥۦ]|$)/g, '$1ت'));
+          if (words.slice(0, -1).some(ta)) for (const f of fs) if (/[َا]ه(?![َُِاۥۦ]|$)/.test(f)) {
+            out.push(f.replace(/([َا])ه(?![َُِاۥۦ]|$)/g, '$1ت'));
+            if (words.slice(0, -1).some(w => /ة[\u064B\u0657]/.test(w))) out.push(f.replace(/([َا])ه(?![َُِاۥۦ]|$)/g, '$1تَا'));
+          }
           return out;
         };
         forms.push(...taVar(forms));
