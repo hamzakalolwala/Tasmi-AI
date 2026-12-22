@@ -206,7 +206,8 @@ unit could only be matched from its first word. Now phUnits gives `starts` (wher
 judge a joined unit word by word (the mistake is put on its own word), trackPh may enter a unit at an inner word
 (how = 10 + word), a far phrase costs 4 to start at (9:2/9:3 غَيۡرُ مُعۡجِزِي ٱللَّهِ), "moved past" builds up over time in sounds mode
 (`ev`: 0.9 s, 1.5 s for a big skip, 1.8 s with only 2 right words, at once at the passage's end), ةٗ as ـَتَا isn't a mistake.
-Result: 57/57 caught (v38: 46/57), 0 false stops on 30 clean clips; Husain's 24 samples: 1 stop (83:14; v38: 6 recordings).
+Result: 57/57 caught (v38: 46/57), 0 false stops on 30 clean clips — but tuned on those; on unseen Ya-Sin clips (SEED=11):
+40/40 (v38: 39/40), 0 false stops on 20. Whole Quran recited right: 0 false stops. Husain's 24 samples: 1 stop (83:14; v38: 6 recordings).
 Husain's voice index: 75,561 of 77,433 words; the cutter's word starts are 0.09 s (median) off QUL's on Husary.
 
 ## Deploy
