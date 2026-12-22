@@ -1,7 +1,7 @@
 """Real-voice mistake tests, step 2: what the sounds model hears in each clip, as live (6 s windows every 0.3 s).
 
     python3 -I windows.py SERVER_DIR cases.json AUDIO_DIR OUT.jsonl      (AUDIO_DIR/<src>.mp3; a clip done is skipped)"""
-import base64, json, os, subprocess, sys, time
+import base64, hashlib, json, os, subprocess, sys, time
 import numpy as np
 
 server, cases, audio, out = sys.argv[1:5]
@@ -29,9 +29,10 @@ def splice(x, cuts, fade=0.01):
 
 C = json.load(open(cases, encoding='utf-8'))
 done = sum(1 for _ in open(out, encoding='utf-8')) if os.path.exists(out) else 0
-P, src, t0 = CoreMLPhonemes(WIN), {}, time.time()
+P, src, seen, t0 = CoreMLPhonemes(WIN), {}, {}, time.time()
 with open(out, 'a', encoding='utf-8') as f:
     for i, c in enumerate(C[done:], done):
+        if c['kind'] == 'clean': seen.clear()
         if c['src'] not in src: src[c['src']] = decode(os.path.join(audio, c['src'] + '.mp3'))
         y, rows, t = splice(src[c['src']], c['cut']), [], 0.9
         while t * SR <= len(y):
@@ -39,9 +40,12 @@ with open(out, 'a', encoding='utf-8') as f:
             if np.sqrt(np.mean(seg[-3 * SR:] ** 2)) < 0.004 and np.abs(seg).max() < 0.05:
                 rows.append([round(t, 2), '', None, 0])
             else:
-                lp = np.asarray(P.logprobs(seg), dtype=np.float32)
-                q = np.clip(np.round(-lp * 16), 0, 255).astype(np.uint8)
-                rows.append([round(t, 2), P.greedy(lp)[0], base64.b64encode(q.tobytes()).decode(), int(t > WIN * 0.98)])
+                key = hashlib.sha1(seg.tobytes()).digest()     # (the clips of one word are the same up to the mistake)
+                if key not in seen:
+                    lp = np.asarray(P.logprobs(seg), dtype=np.float32)
+                    q = np.clip(np.round(-lp * 16), 0, 255).astype(np.uint8)
+                    seen[key] = P.greedy(lp)[0], base64.b64encode(q.tobytes()).decode()
+                rows.append([round(t, 2), *seen[key], int(t > WIN * 0.98)])
             t += STEP
         f.write(json.dumps({**c, 'win': rows}, ensure_ascii=False) + '\n'); f.flush()
         print(f'{i + 1}/{len(C)} {c["kind"]} {c["sn"]}:{c["an"]} ({time.time() - t0:.0f} s)', flush=True)
