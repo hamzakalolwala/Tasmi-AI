@@ -1,12 +1,12 @@
 // Real-voice mistake tests, step 1: which clips to cut. Word timings: QUL (Tarteel) / quran.com, e.g.
 //   curl "https://api.qurancdn.com/api/qdc/audio/reciters/6/audio_files?chapter=67&segments=true" -o r6_67.json
-//     node cases.js SITE N r6_67.json [r9_67.json …] > cases.json
+//     [SEED=8] node cases.js SITE N r6_67.json [r9_67.json …] > cases.json
 // N clips per kind and recording: "wrong" (a word replaced by another word of the surah, same voice), "skip" (a word
 // cut out), "clean" (the same clip untouched: any stop is a false one).
 const fs = require('fs'), path = require('path');
 const [site, N, ...files] = process.argv.slice(2);
 const R = require(path.resolve(site, 'recite.js'));
-let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+let seed = +process.env.SEED || 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 const out = [];
 for (const f of files) {
   const a = JSON.parse(fs.readFileSync(f)).audio_files[0], sn = a.chapter_id;
