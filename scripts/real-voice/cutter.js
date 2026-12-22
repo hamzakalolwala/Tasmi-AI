@@ -12,5 +12,6 @@ files.forEach((f, n) => {
     if (same(1) || same(-1)) continue;
     ds.push(Math.abs(w[1] - b / 1000)); de.push(Math.abs(w[2] - e / 1000)); if (w[2] < b / 1000 || w[1] > e / 1000) over++;
   }
+  if (!ds.length) return console.log(`${f}: ${got}/${all} words found (each word is kept from one recording only: run it per recording)`);
   console.log(`${f}: ${got}/${all} words found; ${ds.length} on their own: start off by ${q(ds, 0.5)} s (90% under ${q(ds, 0.9)}), end ${q(de, 0.5)} s (${q(de, 0.9)}); elsewhere altogether: ${over}`);
 });
