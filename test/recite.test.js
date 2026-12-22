@@ -334,11 +334,35 @@ test('sounds model: restarting inside a joined unit after a correction, ة said 
   assert.strictEqual(st(m.wi + 1, 'وَءَںںںتَصَددَقُۥۥخَيرُللَكُم')[m.wi + 1], 'ok');
   assert.strictEqual(st(m.wi + 1, 'وَءَنتَصَددَقُۥۥخَيرُللَكُم')[m.wi + 1], 'ok');
   // …but a makharij slip there still counts, and skipping وَأَن is still caught
-  assert.strictEqual(st(m.wi + 1, 'وَءَنتَسَددَقُۥۥخَيرُللَكُم')[m.wi + 1], 'mk');
+  const slip = st(m.wi + 1, 'وَءَنتَسَددَقُۥۥخَيرُللَكُم');
+  assert.deepStrictEqual([slip[m.wi + 1], slip[m.wi + 2]], ['ok', 'mk']);   // on the word it is in
   assert.notStrictEqual(st(m.wi + 1, 'تَصَددَقُۥۥخَيرُللَكُم')[m.wi + 1], 'ok');
   // عُسۡرَةٖ فَنَظِرَةٌ: ة said as ت at a stop, a plain ن for the tanween's ikhfa
   assert.strictEqual(st(b.wi, 'عُسرَتفَنَظِرَتءِلَاا')[b.wi], 'ok');
   assert.strictEqual(st(b.wi, 'عُسرَتِنفَنَظِرَتُنءِلَاا')[b.wi], 'ok');
   // restarted at فَنَظِرَةٌ, stopping on it with ت
   assert.strictEqual(st(b.wi + 1, 'فَنَظِرَتءِلَاامَيسَرَه')[b.wi + 1], 'ok');
+});
+
+test('sounds model: in a joined unit only the words heard count, and the mistake is put on its own word (67:17, 67:30)', () => {
+  const P = passageOf(67, 17, 17), U = soundsOf(P), at = P.P.length;
+  const wi = U.find(u => u.forms[0].startsWith('حَاصِبَ')).wi;           // حَاصِبٗاۖ فَسَتَعۡلَمُونَ
+  let t = 0, stop = null, pos = wi; const q = R.tracker(P.T, at, { ph: U, makharij: true });
+  const feed = h => { const r = q.feed(pos, h, true, t += 0.3); pos = r.pos; if (r.stop) stop = r.stop; };
+  for (const h of ['عَلَيكُمحَااصِبَا', 'عَلَيكُمحَااصِبَاا', 'عَلَيكُمحَااصِبَااكَيف', 'لَيكُمحَااصِبَااكَيفَنَذِۦۦ',
+    ...Array(8).fill('حَااصِبَااكَيفَنَذِۦۦۦر')]) if (!stop) feed(h);
+  assert.deepStrictEqual([stop && stop.wi, stop && stop.kind], [wi + 1, 'ms']);
+  // the last unit of the surah: its first word heard is not the whole unit heard; a wrong word inside it is the one marked
+  const E = passageOf(67, 30, 30), V = soundsOf(E), g = V[V.length - 1];
+  const r = R.trackPh(V, g.wi, 'غَورَںںںفَمَ', true, { makharij: true });
+  assert.strictEqual(r.ended, false); assert.strictEqual(r.status[g.wi + 4], undefined);
+  const w = R.trackPh(V, g.wi, 'غَورَںںںفَمَييَجڇهِكُ۾۾۾بِمَاااءِممممَعِۦۦن', true, { makharij: true }).status;
+  assert.deepStrictEqual([0, 1, 2, 3, 4].map(k => w[g.wi + k]), ['ok', 'ok', 'wr', 'ok', 'ok']);
+});
+
+test('sounds model: a phrase that comes again further on is taken as the near one (9:2 / 9:3)', () => {
+  const P = passageOf(9, 2, 3), U = soundsOf(P), wi = U.find(u => u.forms[0].startsWith('مُعجِزِ')).wi;
+  let pos = wi; const q = R.tracker(P.T, P.P.length, { ph: U, makharij: true });
+  for (let k = 1; k < 8; k++) { const r = q.feed(pos, 'وَعلَمُۥۥءَننننَكُمغَيرُمُعجِزِللَااهِ', true, k * 0.3); pos = r.pos; assert.strictEqual(r.stop, null); }
+  assert.ok(pos <= wi + 3);
 });

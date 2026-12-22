@@ -47,6 +47,12 @@ details.server input{font:inherit;padding:7px 9px;border:1px solid var(--line);b
 .model .bar{flex:1;height:6px;background:#ece5d4;border-radius:4px;overflow:hidden}
 .model .bar i{display:block;height:100%;width:0;background:var(--green);transition:width .2s}
 #mushaf{margin-top:12px;direction:rtl;text-align:justify;font-family:"Amiri Quran",serif;font-size:27px;line-height:2.4;padding:18px 16px;min-height:200px}
+#mushaf.lines{padding:16px 10px;font-size:var(--fs,20px);line-height:2.3}
+.ln{margin:0 auto;display:flex;justify-content:space-between;align-items:baseline;white-space:nowrap}
+.ln.fit{width:max-content}
+.ln.tail{justify-content:flex-end}.ln.head{justify-content:flex-start}.ln.mid{justify-content:center}
+.lines .w{padding:0 .07em}.lines .am{margin:0 .12em;align-self:center;flex:none}
+.pg{text-align:center;font-size:14px;line-height:1;color:var(--gold);border-top:1px solid var(--line);margin:12px 0 6px;padding-top:8px}
 .w{padding:0 2px;border-radius:6px;cursor:pointer;transition:background .15s,color .15s}
 .hide .w.p{color:transparent;background:linear-gradient(#ece5d4,#ece5d4) no-repeat center 62%/100% 30%}
 .w.ok{color:var(--green)}
@@ -123,6 +129,7 @@ details.dbg summary{cursor:pointer;color:var(--ink)}
     <div class="opts">
       <div class="seg" id="modeSeg"><button data-m="mic" class="on">Listen to me</button><button data-m="self">Self-check</button></div>
       <label><input type="checkbox" id="hideT" checked>Hide text</label>
+      <label><input type="checkbox" id="linesOn" checked>Mushaf lines</label>
       <label><input type="checkbox" id="voiceOn" checked>Say the right word</label>
       <label class="appOnly"><input type="checkbox" id="quranOn" checked>Quran model listens</label>
       <label class="appOnly"><input type="checkbox" id="makharijOn" checked>Makharij (letters)</label>
@@ -191,10 +198,10 @@ details.dbg summary{cursor:pointer;color:var(--ink)}
   </div>
 </div></dialog>
 
-<script src="native.js?v=38"></script>
-<script src="mac.js?v=38"></script>
-<script src="recite.js?v=38"></script>
-<script>window.TASMI_V = "38";</script>
-<script src="app.js?v=38"></script>
+<script src="native.js?v=39"></script>
+<script src="mac.js?v=39"></script>
+<script src="recite.js?v=39"></script>
+<script>window.TASMI_V = "39";</script>
+<script src="app.js?v=39"></script>
 </body>
 </html>

@@ -219,6 +219,24 @@ test('ruba 2 of para 1 = 2:44–2:74; para 2 starts at 2:142; nisf 2 of para 30 
   assert.deepStrictEqual((await choose(p, { unit: 'nisf', para: 30, nisf: 2 })).last, [114, 6]);
   await p.close();
 });
+test("mushaf lines: safha 562 is laid out in the printed page's lines; switching them off keeps what was marked", async () => {
+  const p = await open({ unit: 'page', page: 562 });
+  await p.waitForSelector('#mushaf .ln');
+  const look = () => p.evaluate(() => {
+    const box = document.getElementById('mushaf').getBoundingClientRect();
+    return { lines: [...document.querySelectorAll('#mushaf .ln')].map(l => +l.dataset.line % 16),
+      over: [...document.querySelectorAll('#mushaf .ln')].filter(l => l.scrollWidth > l.clientWidth + 1).length,
+      words: document.querySelectorAll('#mushaf .w').length, all: __app.S.reduce((n, a) => n + a.d.length, 0), page: document.documentElement.scrollWidth <= innerWidth };
+  });
+  let r = await look();
+  assert.deepStrictEqual(r.lines, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);   // (1–2: the surah's name and basmala)
+  assert.strictEqual(r.words, r.all); assert.strictEqual(r.over, 0); assert.ok(r.page);
+  await p.click('#linesOn');
+  r = await look();
+  assert.strictEqual(r.lines.length, 0); assert.strictEqual(r.words, r.all);
+  await p.close();
+});
+
 test('one ayah, and Next / Previous through ayat, pages and ruba', async () => {
   const p = await open();
   await choose(p, { unit: 'ayah', surah: 2, ayah: 255 });
