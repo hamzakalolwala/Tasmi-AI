@@ -183,6 +183,11 @@ took 0.32 s) → back to back (30 ms; MainActivity too, with the Mac server). GO
 ٱهۡدِنَا heard 6× as ءَهدِنَا sat unvoted until a cut window called it skipped (twice) → not sure = right. ≥ GOP.certain
 (25: only a different word) = 2 votes, one window stops. Sounds mode never hands judging to Google (`weak`): his talk
 between ayat dropped the match to 26% and Google then stopped on ٱلۡمَغۡضُوبِ said right.
+HUSAIN'S VOICE (v37, Hamza: corrections in his teacher's voice, "he recorded every word"): server/build-voice.sh
+(voice_sounds.py → ~/tasmi-voice/sounds/NNN.json; voice_align.js → index.json; trackPh(…, {spans}) gives each unit's
+place in the sounds) — see server/README.md. tasmi_server.py `--voice`, GET /voice; mac.js `TasmiMac.voice(sn, an, k)`
+(when health says voice > 0); app.js say() plays it, robot() only as fallback. Units the phonetizer joins share a
+clip. Not yet: the phone app with the Mac server (needs the URL + token in native.js/app.js).
 
 ## Deploy
 Copy `site/` to the root of the `gh-pages` branch (delete files no longer in `site/`) and push; Pages rebuilds in ~1 min.

@@ -54,3 +54,20 @@ If macOS asks whether Python may accept incoming connections, choose **Allow**. 
 `tasmi_server.py` — Python standard-library HTTP server + Hugging Face Transformers on the Mac's GPU (Apple "MPS").
 `POST /transcribe` (16 kHz 16-bit mono PCM, header `X-Tasmi-Token`) → `{text, ms, model, ph, lp}` (`ph` = the sounds, with `--ears sounds`; `lp` = every 40 ms frame's log-probabilities
 for the app's pronunciation scoring (GOP), base64 of frames × 43 bytes, each −16·log p); `GET /health` (`ears`).
+
+## Corrections in Husain's voice
+
+Once, on the Mac with his recordings in `~/Downloads` (`WhatsApp Audio…mp3`; about 2 hours for 24 h of audio on an M1;
+it can be stopped and run again):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/claude/adoring-cray-26ezrk/server/build-voice.sh | bash
+```
+
+`voice_sounds.py` runs the sounds model over each recording (6 s windows every 4 s, the middle 4 s kept) and keeps each
+sound's start and end; `voice_align.js` places each recording in the Quran (10-sound pieces voted over the whole
+Quran) and follows it with the app's own matcher (`Recite.trackPh`), keeping each word heard as expected →
+`~/tasmi-voice/index.json` (`"sn:an:k": [file, start, end]`). The server loads it (`--voice`), `GET /voice?sn=&an=&w=`
+cuts the word with ffmpeg (wav; `t=` = the token for the phone), and the page plays it on a mistake instead of the
+robot voice (robot voice only for a word not found). Tested on Husary's al-Mulk 1–6: 60 of 67 words found, each clip
+re-checked by the model as exactly its word.

@@ -16,7 +16,7 @@ GET  /             → the Tasmi AI page itself (from --site, default ./site): o
 
     python3 tasmi_server.py --local               # this computer only: nothing reachable from the network
 """
-import argparse, json, os, re, secrets, socket, sys, threading, time
+import argparse, json, os, re, secrets, socket, subprocess, sys, threading, time
 
 # these models are public: never send a saved Hugging Face login (an expired one makes every download fail with 401)
 for k in ('HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN'):
@@ -194,6 +194,8 @@ def main():
     ap.add_argument('--site', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'site'), help='the Tasmi AI page to serve at /')
     ap.add_argument('--local', action='store_true', help='only this computer (127.0.0.1): no phone, nothing on the network')
     ap.add_argument('--token', default=None, help='the secret the phone sends (default: made once, kept in ~/.tasmi-server-token)')
+    ap.add_argument('--voice', default=os.path.join(os.path.expanduser('~'), 'tasmi-voice'),
+                    help="Husain's voice for the corrections: the folder voice_align.js wrote index.json to")
     a = ap.parse_args()
 
     token = a.token
@@ -218,6 +220,36 @@ def main():
     where = {'mps': 'Apple GPU', 'coreml': 'Core ML'}.get(ears.device, ears.device)
     print(f'Ready on {where} in {time.time() - t0:.0f} s — one {sec:g} s check takes {per:.2f} s here.', flush=True)
 
+    # Husain's voice: where each word is said in his recordings (build-voice.sh makes it); a word is cut on request
+    voice = {}
+    try:
+        voice = json.load(open(os.path.join(a.voice, 'index.json'), encoding='utf-8'))
+        print(f"Husain's voice: {len(voice['words'])} words — the corrections are said in his voice.", flush=True)
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        print(f"(Husain's voice not loaded: {e})", flush=True)
+    clips, clips_lock = {}, threading.Lock()
+
+    def clip(sn, an, w):
+        """the word as a wav (cut from his recording with ffmpeg), or None"""
+        x = voice.get('words', {}).get(f'{sn}:{an}:{w}')
+        if not x: return None
+        key = (sn, an, w)
+        with clips_lock:
+            if key in clips: return clips[key]
+        fi, t0, t1 = x[0], x[1], x[2]
+        try:
+            wav = subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(t0), '-t', str(round(t1 - t0, 2)), '-i', voice['files'][fi],
+                                  '-af', 'afade=t=in:d=0.03,areverse,afade=t=in:d=0.08,areverse', '-ac', '1', '-ar', '22050', '-f', 'wav', '-'],
+                                 check=True, capture_output=True, timeout=10).stdout
+        except Exception:
+            return None
+        with clips_lock:
+            if len(clips) > 300: clips.pop(next(iter(clips)))
+            clips[key] = wav
+        return wav
+
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code, obj):
             body = json.dumps(obj, ensure_ascii=False).encode()
@@ -228,7 +260,25 @@ def main():
 
         def do_GET(self):
             if self.path.startswith('/health'):
-                return self._send(200, {'ok': True, 'model': ears.name, 'device': ears.device, 'ears': ears.kind})
+                return self._send(200, {'ok': True, 'model': ears.name, 'device': ears.device, 'ears': ears.kind,
+                                        'voice': len(voice.get('words', {}))})
+            if self.path.startswith('/voice'):
+                # GET /voice?sn=67&an=3&w=2 → the word in Husain's voice (wav); token as t= for the phone (an <audio> sends no headers)
+                from urllib.parse import urlparse, parse_qs
+                q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+                mine = self.client_address[0] in ('127.0.0.1', '::1')
+                if not mine and not secrets.compare_digest(q.get('t', ''), token):
+                    return self._send(403, {'error': 'wrong token'})
+                try:
+                    wav = clip(int(q['sn']), int(q['an']), int(q['w']))
+                except (KeyError, ValueError):
+                    return self._send(400, {'error': 'sn, an, w'})
+                if not wav:
+                    return self._send(404, {'error': 'not in the recordings'})
+                self.send_response(200)
+                self.send_header('Content-Type', 'audio/wav'); self.send_header('Content-Length', str(len(wav)))
+                self.send_header('Cache-Control', 'max-age=86400')
+                self.end_headers(); self.wfile.write(wav); return
             # the page itself (only files inside the site folder)
             rel = self.path.split('?', 1)[0].split('#', 1)[0].lstrip('/') or 'index.html'
             root = os.path.realpath(a.site)

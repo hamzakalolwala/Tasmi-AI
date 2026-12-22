@@ -647,6 +647,7 @@
   function trackPh(U, pos, heard, cutStart, opts) {
     const mk = !!(opts && opts.makharij);
     const h = phNorm(heard), N = h.length;
+    const spans = opts && opts.spans ? [] : null;
     const G = opts && opts.lp, map = G ? phNormIdx(G.ph) : null, gop = !!(map && map.s === h), log = opts && opts.gopLog;
     if (!N || !U.length) return null;
     let u0 = U.findIndex(u => u.wi + u.n > pos - 20); if (u0 < 0) return null;
@@ -728,6 +729,7 @@
       // the best form, and what separates it from what was heard
       let bestF = u.forms[0], bd = Infinity;
       for (const f of u.forms) { const dd = phDiff(f, span); const c = dd.subs.length + dd.other; if (c < bd) { bd = c; bestF = f; } }
+      if (spans) spans.push({ u: u0 + j, i, e, bd });   // (opts.spans: where each unit is in the heard sounds)
       const startEdge = cutStart && n === 0 && i < 3;      // the window may have cut its start
       if (bd === 0) {
         // heard without its last vowel (a stop — or the model missed a vowel said softly): score the vowels on its frames
@@ -758,7 +760,7 @@
     });
     // the edge unit after the chain (if any) was marked above; statuses before pos are not judged
     for (const k of Object.keys(status)) if (+k < pos) delete status[k];
-    return { status, heard: heardAs, edge, sure, frontier: lastWi, firstWi: firstWi === Infinity ? pos : firstWi, overlap: firstWi < pos || pos === 0, hits, heardN: N };
+    return { spans, status, heard: heardAs, edge, sure, frontier: lastWi, firstWi: firstWi === Infinity ? pos : firstWi, overlap: firstWi < pos || pos === 0, hits, heardN: N };
   }
 
   const API = { phLp, phNormIdx, phViterbi, phNorm, phUnits, trackPh, phWithoutPreamble, consistent, unloop, norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };

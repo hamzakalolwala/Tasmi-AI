@@ -587,6 +587,19 @@
       setMain(); status(); render();
     };
     if (TEST && window.__spoken) { window.__spoken.push(word); setTimeout(resume, 30); return; }
+    // Husain's own voice (his recordings, on the Mac): the word cut from where he recites it
+    let url = null;
+    try { const [ai, k] = passage[i]; if (window.TasmiMac && TasmiMac.voice) url = TasmiMac.voice(S[ai].sn, S[ai].an, k); } catch (e) {}
+    if (url && $('voiceOn').checked) {
+      const a = new Audio(url); say.a = a;
+      let done = false; const fin = () => { if (!done) { done = true; setTimeout(resume, 400); } };
+      const fallback = () => { if (!done) { done = true; robot(); } };       // not in his recordings: the phone's voice
+      a.onended = fin; a.onerror = fallback; setTimeout(fin, 7000);
+      a.play().catch(fallback);
+      return;
+    }
+    robot();
+    function robot() {
     if (!$('voiceOn').checked || !window.speechSynthesis) { setTimeout(resume, 700); return; }
     try {
       if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
@@ -598,6 +611,7 @@
       u.onend = fin; u.onerror = fin; setTimeout(fin, 4000);
       setTimeout(() => { if (my === sayToken) speechSynthesis.speak(u); else fin(); }, 60);
     } catch (e) { resume(); }
+    }
   }
 
   // ---------- rendering ----------

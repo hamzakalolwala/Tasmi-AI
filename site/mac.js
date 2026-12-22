@@ -11,12 +11,12 @@
   const RATE = 16000, RING = RATE * 16;
   const ring = new Float32Array(RING);
   let written = 0, sentUpTo = -1, live = false, busy = false, timer = null, ctx = null, stream = null, src = null, node = null;
-  let ready = false, model = '', device = '', paused = false, floor = 0;
+  let ready = false, model = '', device = '', paused = false, floor = 0, voiceN = 0;
   const session = Math.random().toString(36).slice(2);
 
   fetch('health').then(r => r.json()).then(h => {
     if (!h || !h.ok) return;
-    ready = true; model = h.model; device = h.device;
+    ready = true; model = h.model; device = h.device; voiceN = h.voice || 0;
     document.documentElement.classList.add('mac');
     window.TasmiMac = api;                                         // only now: a plain web server on localhost is not one
   }).catch(() => {});
@@ -93,6 +93,8 @@
     },
     /** the right word is being spoken: don't send it (the mic hears the speakers); afterwards start from fresh audio */
     pause(on) { paused = on; if (!on) { floor = written; sentUpTo = -1; } },
+    /** the word (sura, ayah, its place in the ayah from 0) in Husain's voice, when his recordings hold it */
+    voice: (sn, an, w) => voiceN ? `voice?sn=${sn}&an=${an}&w=${w}` : null,
     modelState() { return ready ? `on this computer: ${model} (${device})` : 'connecting to this computer'; },
     ready: () => ready,
   };
