@@ -324,3 +324,21 @@ test('sounds model GOP: a last vowel said softly is scored on its frames — the
   // without lp (the old server) the same sounds are right
   assert.strictEqual(R.trackPh(U, U[mi - 3].wi, R.phLp(synthLp(s, { at, as: 'ُ' })).ph, false, {}).status[U[mi].wi], 'ok');
 });
+
+test('sounds model: restarting inside a joined unit after a correction, ة said as ت, a hidden nun said plainly — no mistakes (2:280)', () => {
+  const P = passageOf(2, 280, 280), U = soundsOf(P);
+  const unitOf = s => U.find(u => u.forms[0].startsWith(s));
+  const m = unitOf('مَيسَرَ'), b = unitOf('عُسرَ');
+  const st = (pos, h) => (R.trackPh(U, pos, h, false, { makharij: true }) || {}).status || {};
+  // stopped on وَأَن (inside مَيۡسَرَةٖۚ وَأَن تَصَدَّقُواْ), restarted from it — with ikhfa (ںںں) or a plain ن
+  assert.strictEqual(st(m.wi + 1, 'وَءَںںںتَصَددَقُۥۥخَيرُللَكُم')[m.wi + 1], 'ok');
+  assert.strictEqual(st(m.wi + 1, 'وَءَنتَصَددَقُۥۥخَيرُللَكُم')[m.wi + 1], 'ok');
+  // …but a makharij slip there still counts, and skipping وَأَن is still caught
+  assert.strictEqual(st(m.wi + 1, 'وَءَنتَسَددَقُۥۥخَيرُللَكُم')[m.wi + 1], 'mk');
+  assert.notStrictEqual(st(m.wi + 1, 'تَصَددَقُۥۥخَيرُللَكُم')[m.wi + 1], 'ok');
+  // عُسۡرَةٖ فَنَظِرَةٌ: ة said as ت at a stop, a plain ن for the tanween's ikhfa
+  assert.strictEqual(st(b.wi, 'عُسرَتفَنَظِرَتءِلَاا')[b.wi], 'ok');
+  assert.strictEqual(st(b.wi, 'عُسرَتِنفَنَظِرَتُنءِلَاا')[b.wi], 'ok');
+  // restarted at فَنَظِرَةٌ, stopping on it with ت
+  assert.strictEqual(st(b.wi + 1, 'فَنَظِرَتءِلَاامَيسَرَه')[b.wi + 1], 'ok');
+});

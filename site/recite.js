@@ -428,6 +428,7 @@
   function phNorm(s) {
     return String(s || '').replace(/ٲ/g, 'ء').replace(/۾/g, 'م').replace(PH_DROP, '').replace(/\s+/g, '')
       .replace(/([اۥۦں])\1+/g, '$1')            // long vowel / ghunna: any length is one
+      .replace(/ں/g, 'ن')                        // a hidden nun (ikhfa) said plainly is no mistake: the model writes either
       .replace(/(.)\1{2,}/g, '$1$1')            // a held letter (ghunna on a doubled م/ن) is a doubled letter
       .replace(/َ([يو])\1(?![َُِاۥۦ]|$)/g, 'َ$1');   // madd al-leen held at a stop (ٱلۡغَيۡظِ → غَييظ): a doubled ي/و
                                                        // before a consonant is no shadda (that is followed by a vowel)
@@ -459,12 +460,59 @@
         }
         // a unit of 2+ words said with a stop between them (at a waqf mark inside it, or a breath)
         for (const sp of splits) forms.push(phNorm(sp));
+        // ة said as ت or as ه (at a stop or not) is no mistake (Hamza: "that makharij shouldn't count"): the unit's last
+        // word, and an inner one where a split stops on it
+        const ta = w => /ة[^\u0621-\u064A\u0671]*$/.test(w || '');
+        const words = a.d.slice(k, k + n), taVar = fs => {
+          const out = [];
+          if (ta(words[n - 1])) for (const f of fs) {
+            if (/[َا]ه$/.test(f)) out.push(f.slice(0, -1) + 'ت');
+            if (/ت[َُِ]ن?$/.test(f)) out.push(f.replace(/ت[َُِ]ن?$/, 'ه'));
+          }
+          if (words.slice(0, -1).some(ta)) for (const f of fs) if (/[َا]ه(?![َُِاۥۦ]|$)/.test(f)) out.push(f.replace(/([َا])ه(?![َُِاۥۦ]|$)/g, '$1ت'));
+          return out;
+        };
+        forms.push(...taVar(forms));
+        // restarting at an inner word (after a correction there, pos is inside the unit): the unit from that word on.
+        // Where each inner word starts in the wasl form: where a split (stopped there, the rest afresh) stops sharing
+        // its end with it.
+        let tails = null;
+        if (n > 1) {
+          const w0 = forms[0];
+          let bs = splits.map(sp => { const p = phNorm(sp); let q = 0; while (q < p.length && q < w0.length && p[p.length - 1 - q] === w0[w0.length - 1 - q]) q++; return w0.length - q; }).sort((x, y) => x - y);
+          const okB = v => v.length === n - 1 && v.every((b, x) => b > 0 && b < w0.length && (x === 0 || b > v[x - 1]));
+          if (!okB(bs)) {
+            // (a split equal to the wasl form was dropped): each inner word by its first sound — the first letter of
+            // its plain spelling (after ال / a hamzat wasl), searched for after the previous word's start
+            bs = []; let from = 0;
+            for (let x = 1; x < n; x++) {
+              let sp = String([].concat(a.i[k + x])[0] || '').replace(/[أإآ]/g, 'ء');
+              sp = sp.startsWith('ال') ? sp.slice(2) : sp[0] === 'ا' ? sp.slice(1) : sp;
+              const at = sp ? w0.indexOf(sp[0], from + 2) : -1;
+              if (at < 0) { bs = []; break; }
+              bs.push(at); from = at;
+            }
+          }
+          if (okB(bs)) {
+            tails = {};
+            bs.forEach((b, x) => {
+              // (a letter doubled by the word before — idgham, ٱل's sun letter — is single when started afresh)
+              const t = w0[b] === w0[b + 1] ? w0.slice(b + 1) : w0.slice(b), tf = [t, ...['ءَ', 'ءِ', 'ءُ'].map(h => h + t)];   // (a hamzat wasl said afresh)
+              tf.push(...taVar(tf));
+              for (const f of tf.slice()) {
+                if (PH_VOWEL.includes(f.slice(-1))) tf.push(f.slice(0, -1));
+                if (f.slice(-1) === 'ن' && PH_VOWEL.includes(f.slice(-2, -1))) tf.push(f.slice(0, -2));
+              }
+              tails[x + 1] = [...new Set(tf)].filter(f => f.length >= 2);
+            });
+          }
+        }
         // a stop after the unit may drop its last vowel (and tanween's ن)
         for (const f of forms.slice()) {
           if (PH_VOWEL.includes(f.slice(-1))) forms.push(f.slice(0, -1));
           if (f.slice(-1) === 'ن' && PH_VOWEL.includes(f.slice(-2, -1))) forms.push(f.slice(0, -2));
         }
-        U.push({ wi: first.get(ai) + k, n, forms: [...new Set(forms)].filter(Boolean) });
+        U.push({ wi: first.get(ai) + k, n, forms: [...new Set(forms)].filter(Boolean), ...(tails ? { tails } : {}) });
         k += n;
       }
     });
@@ -539,6 +587,7 @@
   const PH_ID = new Map(PH_VOC.map((c, k) => [c, k]));
   const PH_BLANKISH = [0, 35, 36, 38, 41, 42];             // blank and the marks phNorm drops
   const PH_LONG = new Set('اۥۦں');
+  const PH_RE = new Set('اۥۦن');                          // (Viterbi: may come again after a blank — a held ghunna too)
   /** decodes lp → { T, cls(t, c) log-prob of class c (a phNorm letter, or '' for blank), ph: greedy string, at: frame
    *  of each greedy letter } */
   function phLp(b64) {
@@ -550,16 +599,16 @@
     const lse = (a, b) => a > b ? a + Math.log1p(Math.exp(b - a)) : b + Math.log1p(Math.exp(a - b));
     const L = new Float32Array(T * V);
     for (let i = 0; i < T * V; i++) L[i] = -bytes[i] / 16;
-    const blank = new Float32Array(T), ham = new Float32Array(T), mim = new Float32Array(T);
+    const blank = new Float32Array(T), ham = new Float32Array(T), mim = new Float32Array(T), nun = new Float32Array(T);
     let ph = '', prev = 0; const at = [];
     for (let t = 0; t < T; t++) {
       const o = t * V; let b = -Infinity; for (const k of PH_BLANKISH) b = lse(b, L[o + k]);
-      blank[t] = b; ham[t] = lse(L[o + 1], L[o + 37]); mim[t] = lse(L[o + 24], L[o + 40]);
+      blank[t] = b; ham[t] = lse(L[o + 1], L[o + 37]); mim[t] = lse(L[o + 24], L[o + 40]); nun[t] = lse(L[o + 25], L[o + 39]);
       let best = 0; for (let k = 1; k < V; k++) if (L[o + k] > L[o + best]) best = k;
       if (best && best !== prev) { ph += PH_VOC[best]; at.push(t); }
       prev = best;
     }
-    const cls = (t, c) => c === '' ? blank[t] : c === 'ء' ? ham[t] : c === 'م' ? mim[t] : L[t * V + PH_ID.get(c)];
+    const cls = (t, c) => c === '' ? blank[t] : c === 'ء' ? ham[t] : c === 'م' ? mim[t] : c === 'ن' ? nun[t] : L[t * V + PH_ID.get(c)];
     return { T, cls, ph, at };
   }
   /** phNorm with, for each letter of the result, the index of the raw letter it came from */
@@ -572,6 +621,7 @@
       a.push([c, i]);
     }
     a = a.filter((x, k) => !(k && PH_LONG.has(x[0]) && a[k - 1][0] === x[0]));
+    a = a.map(x => x[0] === 'ں' ? ['ن', x[1]] : x);
     a = a.filter((x, k) => !(k > 1 && a[k - 1][0] === x[0] && a[k - 2][0] === x[0]));
     const out = [];
     for (let k = 0; k < a.length; k++) {
@@ -595,12 +645,12 @@
         let b = prev[s];
         if (s > 0 && prev[s - 1] > b) b = prev[s - 1];
         if (s & 1 && s > 1 && f[(s >> 1) - 1] !== f[s >> 1] && prev[s - 2] > b) b = prev[s - 2];
-        if (s & 1 && s > 1 && PH_LONG.has(f[s >> 1]) && f[(s >> 1) - 1] === f[s >> 1] && prev[s - 2] > b) b = prev[s - 2];
-        if (!(s & 1) && s > 1 && PH_LONG.has(f[(s >> 1) - 1]) && prev[s - 1] > b) b = prev[s - 1];
+        if (s & 1 && s > 1 && PH_RE.has(f[s >> 1]) && f[(s >> 1) - 1] === f[s >> 1] && prev[s - 2] > b) b = prev[s - 2];
+        if (!(s & 1) && s > 1 && PH_RE.has(f[(s >> 1) - 1]) && prev[s - 1] > b) b = prev[s - 1];
         cur[s] = b + em(t, s);
       }
       // a long vowel again after a blank: blank after it → the vowel state
-      for (let s = 1; s < S; s += 2) if (PH_LONG.has(f[s >> 1]) && prev[s + 1] + em(t, s) > cur[s]) cur[s] = prev[s + 1] + em(t, s);
+      for (let s = 1; s < S; s += 2) if (PH_RE.has(f[s >> 1]) && prev[s + 1] + em(t, s) > cur[s]) cur[s] = prev[s + 1] + em(t, s);
       [prev, cur] = [cur, prev];
     }
     return Math.max(prev[S - 1], L ? prev[S - 2] : NEG);
@@ -657,10 +707,11 @@
     const NEG = -1e9, Wd = N + 1;
     const sc = new Float64Array((K + 1) * Wd).fill(NEG), bk = new Int32Array((K + 1) * Wd).fill(-1), how = new Int8Array((K + 1) * Wd);
     const cost = new Map();                               // unit j, start i → {full row, pre row, form}
+    const formsOf = u => u.tails && pos > u.wi && pos < u.wi + u.n && u.tails[pos - u.wi] ? u.forms.concat(u.tails[pos - u.wi]) : u.forms;
     const rows = (j, i) => {
       const key = j * Wd + i; if (cost.has(key)) return cost.get(key);
       const u = U[u0 + j]; let full = null, pre = null, len = 0;
-      for (const f of u.forms) {
+      for (const f of formsOf(u)) {
         const r = phRow(f, h, i, f.length * 2 + 6);
         if (!full) { full = r.full.map(x => [x, f.length]); pre = r.pre.slice(); len = f.length; continue; }
         r.full.forEach((x, e) => { if (e < full.length && x < full[e][0]) full[e] = [x, f.length]; });
@@ -728,7 +779,7 @@
       const u = U[u0 + j], span = h.slice(i, e);
       // the best form, and what separates it from what was heard
       let bestF = u.forms[0], bd = Infinity;
-      for (const f of u.forms) { const dd = phDiff(f, span); const c = dd.subs.length + dd.other; if (c < bd) { bd = c; bestF = f; } }
+      for (const f of formsOf(u)) { const dd = phDiff(f, span); const c = dd.subs.length + dd.other; if (c < bd) { bd = c; bestF = f; } }
       if (spans) spans.push({ u: u0 + j, i, e, bd });   // (opts.spans: where each unit is in the heard sounds)
       const startEdge = cutStart && n === 0 && i < 3;      // the window may have cut its start
       if (bd === 0) {
@@ -747,7 +798,7 @@
       if (gop) {
         // the expected sounds nearly as likely on these frames as what the best guess wrote: the model isn't sure — no vote
         const [t0, t1] = phFrames(G, map, i, e);
-        let le = -Infinity; for (const f of u.forms) if (Math.abs(f.length - span.length) <= 4) le = Math.max(le, phViterbi(G, f, t0, t1));
+        let le = -Infinity; for (const f of formsOf(u)) if (Math.abs(f.length - span.length) <= 4) le = Math.max(le, phViterbi(G, f, t0, t1));
         const lh = phViterbi(G, span, t0, t1);
         if (log) log({ wi: u.wi, kind: 'bad', d: lh - le, span, f: bestF });
         // (not sure: counted right — no vote at all left the word stuck until a later window called it skipped)
