@@ -501,16 +501,22 @@
             for (let x = 1; x < n; x++) {
               let sp = String([].concat(a.i[k + x])[0] || '').replace(/[أإآ]/g, 'ء');
               sp = sp.startsWith('ال') ? sp.slice(2) : sp[0] === 'ا' ? sp.slice(1) : sp;
-              const at = sp ? w0.indexOf(sp[0], from + 2) : -1;
+              // (not before the sounds of the word before it: وَمِنكُم مُّؤۡمِن — the م of مُؤۡمِن, not the one in مِنكُم)
+              const prev = String([].concat(a.i[k + x - 1]).join('')).replace(/^ال/, '').replace(/[^ء-غف-ي]|[اويىآ]/g, '').length;
+              const at = sp ? w0.indexOf(sp[0], from + Math.max(2, prev)) : -1;
               if (at < 0) { bs = []; break; }
               bs.push(at); from = at;
             }
           }
+          // (a stop before بِـ after a م shares one sound too many with كُمم|بِ: start at the word's own first letter)
+          bs = bs.map((b, x) => { const c = String([].concat(a.i[k + x + 1])[0] || '').replace(/[أإآ]/g, 'ء')[0], q = w0.indexOf(c, b); return w0[b] !== c && q > b && q - b <= 3 ? q : b; });
           if (okB(bs)) {
             tails = {}; starts = [0, ...bs];
             bs.forEach((b, x) => {
               // (a letter doubled by the word before — idgham, ٱل's sun letter — is single when started afresh)
               const t = w0[b] === w0[b + 1] ? w0.slice(b + 1) : w0.slice(b), tf = [t, ...['ءَ', 'ءِ', 'ءُ'].map(h => h + t)];   // (a hamzat wasl said afresh)
+              // …with a stop further on in the unit
+              for (const F of forms.slice(1)) { const q = phMap(w0, F).at[b], f = F.slice(F[q] === F[q + 1] ? q + 1 : q); if (f.length >= 2 && f[0] === t[0]) tf.push(f); }
               tf.push(...taVar(tf));
               for (const f of tf.slice()) {
                 if (PH_VOWEL.includes(f.slice(-1))) tf.push(f.slice(0, -1));
@@ -608,11 +614,11 @@
   }
   /** where each word of a joined unit is in form f: [[word, start, end], …] — null when the unit's word starts aren't
    *  known. A form that begins at an inner word (tails) has only the words from there on */
-  function phWords(u, f) {
+  function phWords(u, f, from) {
     if (u.n === 1) return [[u.wi, 0, f.length]];
     if (!u.starts) return null;
-    let k = 0;
-    if (!u.forms.includes(f) && u.tails) for (const x of Object.keys(u.tails)) if (u.tails[x].includes(f)) { k = +x; break; }
+    let k = from || 0;
+    if (!k && !u.forms.includes(f) && u.tails) for (const x of Object.keys(u.tails)) if (u.tails[x].includes(f)) { k = +x; break; }
     const base = u.starts[k], { at } = phMap(u.forms[0].slice(base), f), out = [];
     for (let x = k; x < u.n; x++) out.push([u.wi + x, x === k ? 0 : at[u.starts[x] - base], x === u.n - 1 ? f.length : at[u.starts[x + 1] - base]]);
     return out;
@@ -747,10 +753,13 @@
     const sc = new Float64Array((K + 1) * Wd).fill(NEG), bk = new Int32Array((K + 1) * Wd).fill(-1), how = new Int8Array((K + 1) * Wd);
     const cost = new Map();                               // unit j, start i → {full row, pre row, form}
     const formsOf = u => u.tails && pos > u.wi && pos < u.wi + u.n && u.tails[pos - u.wi] ? u.forms.concat(u.tails[pos - u.wi]) : u.forms;
-    const rows = (j, i) => {
-      const key = j * Wd + i; if (cost.has(key)) return cost.get(key);
+    // a joined unit may also be heard from an inner word x on: the window starts inside it, or its first words were skipped
+    const inner = u => u.tails && u.wi > pos - 14 && u.wi < pos + 12 ? Object.keys(u.tails).map(Number) : [];
+    const formsAt = (u, x) => x ? u.tails[x].filter(f => f.startsWith(u.tails[x][0].slice(0, 2))) : formsOf(u);
+    const rows = (j, i, x = 0) => {
+      const key = (j * Wd + i) * 16 + x; if (cost.has(key)) return cost.get(key);
       const u = U[u0 + j]; let full = null, pre = null, len = 0;
-      for (const f of formsOf(u)) {
+      for (const f of formsAt(u, x)) {
         const r = phRow(f, h, i, f.length * 2 + 6);
         if (!full) { full = r.full.map(x => [x, f.length]); pre = r.pre.slice(); len = f.length; continue; }
         r.full.forEach((x, e) => { if (e < full.length && x < full[e][0]) full[e] = [x, f.length]; });
@@ -777,15 +786,29 @@
         const g = v + Math.max(L - 2.5 * c, -0.5 * L), to = (j + 1) * Wd + i + e;   // (a wrong word costs at most like a skip: the window still counts from before it)
         if (g > sc[to]) { sc[to] = g; bk[to] = at; how[to] = 1; }
       });
+      for (const x of inner(U[u0 + j])) {
+        if (x > 9) break;
+        const gap = bk[at] < 0 ? 0 : 0.6 * U[u0 + j].starts[x];        // (the words before it skipped)
+        rows(j, i, x).full.forEach(([c, L], e) => {
+          if (!e) return;
+          const g = v - gap - 0.5 + L - 2.5 * c, to = (j + 1) * Wd + i + e;
+          if (c <= L / 4 && g > sc[to]) { sc[to] = g; bk[to] = at; how[to] = 10 + x; }
+        });
+      }
     }
     // the end: all of the window heard, the last unit possibly cut short (a prefix of it heard)
     let best = NEG, bj = -1, edgeEnd = null;
     for (let j = 0; j <= K; j++) {
       const v = sc[j * Wd + N]; if (v > best) { best = v; bj = j; edgeEnd = null; }
+      if (j < K) for (const x of inner(U[u0 + j])) if (x <= 9) for (let i = Math.max(0, N - 30); i < N; i++) {
+        const r = rows(j, i, x), e = N - i; if (e >= r.pre.length || r.pre[e]) continue;
+        const g = sc[j * Wd + i] - (bk[j * Wd + i] < 0 ? 0 : 0.6 * U[u0 + j].starts[x]) - 0.5 + e;
+        if (g > best) { best = g; bj = j; edgeEnd = { j, i, x }; }
+      }
       if (j < K) for (let i = Math.max(0, N - 30); i < N; i++) {
         const r = rows(j, i), e = N - i; if (e >= r.pre.length) continue;
         const g = sc[j * Wd + i] + e - 2.5 * r.pre[e];
-        if (g > best) { best = g; bj = j; edgeEnd = { j, i }; }
+        if (g > best) { best = g; bj = j; edgeEnd = { j, i, x: 0 }; }
       }
     }
     if (best <= 0) return null;
@@ -803,18 +826,19 @@
     let at;
     if (edgeEnd) {
       // the cut unit: right if what was heard is its start exactly; otherwise not judged (the window cut it)
-      const r = rows(edgeEnd.j, edgeEnd.i), e = N - edgeEnd.i;
+      const r = rows(edgeEnd.j, edgeEnd.i, edgeEnd.x), e = N - edgeEnd.i;
       // (it shows the reciter went on, but is no vote that the word was said right: its end isn't heard yet — with a
       // window every 0.3 s most windows end inside a word, and these half-words outvoted a wrong haraka at its end)
       if (r.pre[e] === 0 && e >= 3) {
         hits += e;
-        const u = U[u0 + edgeEnd.j], tail = h.slice(edgeEnd.i), all = formsOf(u);
+        const u = U[u0 + edgeEnd.j], tail = h.slice(edgeEnd.i), all = formsAt(u, edgeEnd.x);
         // the whole word heard (the last of an ayah before the breath is always at the window's end): a vote as usual
         // — with the per-frame scores, not when it's only missing its last vowel: a later window scores that vowel
         const bare = gop && u.forms.some(f => f.length === tail.length + 1 && f.startsWith(tail) && PH_VOWEL.includes(f.slice(-1)));
-        const whole = all.includes(tail) && !bare, f = all.find(x => x.startsWith(tail)) || all[0], ws = phWords(u, f);
+        const whole = all.includes(tail) && !bare, f = all.find(x => x.startsWith(tail)) || all[0], ws = phWords(u, f, edgeEnd.x);
+        if (bk[edgeEnd.j * Wd + edgeEnd.i] >= 0) for (let q = 0; q < edgeEnd.x; q++) markW(u.wi + q, 'ms');
         if (u0 + edgeEnd.j === U.length - 1 && e >= Math.min(...all.filter(x => x.startsWith(tail)).map(x => x.length)) - 2) ended = true;
-        if (whole || !ws) { mark(edgeEnd.j, 'ok'); if (!whole) for (let w = u.wi; w < u.wi + u.n; w++) edge.push(w); }
+        if (whole || !ws) { for (let w = u.wi + edgeEnd.x; w < u.wi + u.n; w++) markW(w, 'ok'); if (!whole) for (let w = u.wi + edgeEnd.x; w < u.wi + u.n; w++) edge.push(w); }
         // of a joined unit only the words heard: one the reciter went on after is right, the one he is in isn't judged
         // yet, and those after it weren't heard at all (they were let go with the first: a skip there wasn't caught)
         else for (const [w, b, x] of ws) {
@@ -830,11 +854,14 @@
     chain.forEach(([to, kind, from], n) => {
       const j = Math.floor(from / Wd), i = from % Wd, e = to % Wd;
       if (kind === 2) { mark(j, 'ms'); return; }
-      if (kind !== 1) return;
+      if (kind !== 1 && kind < 10) return;
+      const x0 = kind < 10 ? 0 : kind - 10;                // heard from this word of the unit on
       const u = U[u0 + j], span = h.slice(i, e);
       // the best form, and what separates it from what was heard
       let bestF = u.forms[0], bd = Infinity;
-      for (const f of formsOf(u)) { const dd = phDiff(f, span); const c = dd.subs.length + dd.other; if (c < bd) { bd = c; bestF = f; } }
+      if (n > 0) for (let q = 0; q < x0; q++) markW(u.wi + q, 'ms');
+      const markU = (st, text) => { for (let w = u.wi + x0; w < u.wi + u.n; w++) markW(w, st, text); };
+      for (const f of formsAt(u, x0)) { const dd = phDiff(f, span); const c = dd.subs.length + dd.other; if (c < bd) { bd = c; bestF = f; } }
       if (spans) spans.push({ u: u0 + j, i, e, bd });   // (opts.spans: where each unit is in the heard sounds)
       const startEdge = cutStart && n === 0 && i < 3;      // the window may have cut its start
       if (bd === 0) {
@@ -842,7 +869,7 @@
         const fv = gop && e < N && !startEdge ? phFinalVowel(G, map, u, span, i, e, log) : null;
         const lastW = u.wi + u.n - 1;                       // (it is the unit's last word's)
         if (u0 + j === U.length - 1) ended = true;
-        mark(j, 'ok');
+        markU('ok');
         if (fv === UNSURE) { edge.push(lastW); return; }
         if (fv) { markW(lastW, 'wr', fv); return; }
         hits += span.length;
@@ -852,26 +879,27 @@
           edge.push(lastW);
         return;
       }
-      if (startEdge) return;
+      if (startEdge && (u.n === 1 || !phWords(u, bestF, x0))) return;
       if (gop) {
         // the expected sounds nearly as likely on these frames as what the best guess wrote: the model isn't sure — no vote
         const [t0, t1] = phFrames(G, map, i, e);
-        let le = -Infinity; for (const f of formsOf(u)) if (Math.abs(f.length - span.length) <= 4) le = Math.max(le, phViterbi(G, f, t0, t1));
+        let le = -Infinity; for (const f of formsAt(u, x0)) if (Math.abs(f.length - span.length) <= 4) le = Math.max(le, phViterbi(G, f, t0, t1));
         const lh = phViterbi(G, span, t0, t1);
         if (log) log({ wi: u.wi, kind: 'bad', d: lh - le, span, f: bestF });
         // (not sure: counted right — no vote at all left the word stuck until a later window called it skipped)
-        if (lh - le < GOP.doubt) { mark(j, 'ok'); hits += span.length; return; }
-        if (lh - le >= GOP.sure) for (let w = u.wi; w < u.wi + u.n; w++) sure[w] = lh - le >= GOP.certain ? 2 : 1;
+        if (lh - le < GOP.doubt && !startEdge) { markU('ok'); hits += span.length; return; }
+        if (lh - le >= GOP.sure) for (let w = u.wi + x0; w < u.wi + u.n; w++) sure[w] = lh - le >= GOP.certain ? 2 : 1;
       }
       const dd = phDiff(bestF, span);
       const slip = mk && dd.other === 0 && dd.subs.length && dd.subs.every(([a, b]) => phPair(a, b));
       // in a joined unit: only the words the mistake is in — the others were said right
-      const ws = u.n > 1 ? phWords(u, bestF) : null;
-      if (!ws) { mark(j, slip ? 'mk' : 'wr', heard ? span : ''); return; }
+      const ws = u.n > 1 ? phWords(u, bestF, x0) : null;
+      if (!ws) { markU(slip ? 'mk' : 'wr', heard ? span : ''); return; }
       const m = phMap(bestF, span);
+      let cut = startEdge;                                  // (up to the first word heard whole: the window cut it)
       for (const [w, b, x] of ws) {
         let c = 0; for (let k = b; k < x; k++) c += m.bad[k];
-        if (!c) { markW(w, 'ok'); delete sure[w]; hits += x - b; } else markW(w, slip ? 'mk' : 'wr', span.slice(m.at[b], m.at[x]));
+        if (!c) { cut = false; markW(w, 'ok'); delete sure[w]; hits += x - b; } else if (cut) delete sure[w]; else markW(w, slip ? 'mk' : 'wr', span.slice(m.at[b], m.at[x]));
       }
     });
     // the edge unit after the chain (if any) was marked above; statuses before pos are not judged

@@ -345,7 +345,7 @@ test('sounds model: restarting inside a joined unit after a correction, ة said 
 });
 
 test('sounds model: in a joined unit only the words heard count, and the mistake is put on its own word (67:17, 67:30)', () => {
-  const P = passageOf(67, 17, 17), U = soundsOf(P), at = P.P.length;
+  const P = passageOf(67, 17, 17), U = soundsOf(P), at = P.passage.length;
   const wi = U.find(u => u.forms[0].startsWith('حَاصِبَ')).wi;           // حَاصِبٗاۖ فَسَتَعۡلَمُونَ
   let t = 0, stop = null, pos = wi; const q = R.tracker(P.T, at, { ph: U, makharij: true });
   const feed = h => { const r = q.feed(pos, h, true, t += 0.3); pos = r.pos; if (r.stop) stop = r.stop; };
@@ -362,7 +362,7 @@ test('sounds model: in a joined unit only the words heard count, and the mistake
 
 test('sounds model: a phrase that comes again further on is taken as the near one (9:2 / 9:3)', () => {
   const P = passageOf(9, 2, 3), U = soundsOf(P), wi = U.find(u => u.forms[0].startsWith('مُعجِزِ')).wi;
-  let pos = wi; const q = R.tracker(P.T, P.P.length, { ph: U, makharij: true });
+  let pos = wi; const q = R.tracker(P.T, P.passage.length, { ph: U, makharij: true });
   for (let k = 1; k < 8; k++) { const r = q.feed(pos, 'وَعلَمُۥۥءَننننَكُمغَيرُمُعجِزِللَااهِ', true, k * 0.3); pos = r.pos; assert.strictEqual(r.stop, null); }
   assert.ok(pos <= wi + 3);
 });
