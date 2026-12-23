@@ -19,6 +19,9 @@ with the sounds the ayah should have (site/phon/N.json, from quran_transcript's 
 it never "corrects" your recitation into the real ayah the way a word model does, and a wrong haraka or a makharij
 slip shows up. `--ears words` brings back the Whisper word model.
 
+**Ahkam (v40).** The same sounds, with their times, show how long a madd or ghunna is held. The app compares it with Husain bs's
+reading at your own speed (measured on his whole khatm: scripts/ahkam) and marks the word; it doesn't count as a mistake.
+
 ## The Mac as the phone app's "ears"
 
 # Tasmi AI server — the Quran model on your Mac

@@ -411,3 +411,75 @@ test('a wrong interim guess that Chrome rewrites a moment later is not a mistake
   assert.deepStrictEqual(r, { spoken: 0, pos: 9 });
   await p.close();
 });
+
+// ---------- ahkam (tajweed): marked against Husain bs's lengths, never a word mistake ----------
+const { timed, windowsOf } = require('./sounds');
+/** an-Nasr with جَآءَ held `madd` frames, sent as the Mac server's windows */
+async function sayNasr(p, madd) {
+  const wins = windowsOf(timed(110, 1, 3, madd ? { 1: madd } : {}));
+  return p.evaluate(async wins => {
+    window.TasmiMac = window.TasmiMac || { setLive() {}, pause() {}, voice: () => null, modelState: () => 'on' };
+    let shown = 0; const said0 = __spoken.length;
+    // (the first window only makes it load the expected sounds)
+    __tasmiWindow({ type: 'window', text: '', ph: '', ms: 300, via: 'server', model: 'sounds' }); await new Promise(r => setTimeout(r, 500));
+    for (const w of wins) {
+      __tasmiWindow({ type: 'window', text: '', ph: w.ph, lp: w.lp, full: w.full, ms: 300, serverMs: 270, via: 'server', model: 'sounds' });
+      if (document.getElementById('stopCard').className === 'show hk') shown++;
+      await new Promise(r => setTimeout(r, 25));
+    }
+    await new Promise(r => setTimeout(r, 200));
+    return { pos: __app.pos, n: __app.passage.length, marks: [...document.querySelectorAll('.w.hk')].map(x => +x.dataset.i), stop: __app.stop, spoken: __spoken.length - said0,
+      wrong: __app.W.filter(w => w.everWrong).length, note: document.getElementById('hkNote').textContent, stats: document.getElementById('stats').textContent,
+      title: document.getElementById('scTitle').textContent, shown };
+  }, wins);
+}
+test('ahkam: a madd cut short is marked without stopping; said like Husain bs → nothing marked; in the result', async () => {
+  const p = await open({ unit: 'range', surah: 110, from: 1, to: 3 });
+  await startTasmi(p); await p.evaluate(() => { window.TasmiMac = { setLive() {}, pause() {}, voice: () => null, modelState: () => 'on' }; });
+  const r = await sayNasr(p, 8);
+  assert.deepStrictEqual([r.pos, r.wrong, r.spoken, r.stop, r.shown], [r.n, 0, 0, null, 0]);
+  assert.deepStrictEqual(r.marks, [1]);
+  assert.match(r.note, /Madd too short/); assert.match(r.note, /Husain bs about/);
+  await p.evaluate(() => document.querySelectorAll('.w')[1].click());
+  assert.match(await p.evaluate(() => document.getElementById('wdBody').textContent), /Recited correctly.*Madd too short/);
+  await p.evaluate(() => { document.getElementById('wdClose').click(); document.getElementById('doneBtn').click(); });
+  assert.match(await p.evaluate(() => document.getElementById('sRev').textContent), /no mistakes.*Ahkam.*110:1.*Madd too short/);
+  await p.evaluate(() => document.getElementById('sAgain').click()); await startTasmi(p);
+  const ok = await sayNasr(p, 0);
+  assert.deepStrictEqual([ok.pos, ok.wrong, ok.marks.length, ok.spoken], [ok.n, 0, 0, 0]); assert.match(ok.stats, /Ahkam right (\d+)\/\1/);
+  await p.close();
+});
+test('ahkam: "Stop me on ahkam" → the card and the word, his place kept; ahkam off → nothing', async () => {
+  for (const [stopOn, on] of [[true, true], [false, false]]) {
+    const p = await open({ unit: 'range', surah: 110, from: 1, to: 3 });
+    await p.evaluate(([s, o]) => { const c = (id, v) => { const e = document.getElementById(id); if (e.checked !== v) e.click(); }; c('ahkamStop', s); c('ahkamOn', o); }, [stopOn, on]);
+    await startTasmi(p);
+    const r = await sayNasr(p, 8);
+    assert.strictEqual(r.wrong, 0);
+    if (on) { assert.strictEqual(r.spoken, 1); assert.ok(r.shown >= 1, 'the card is seen'); assert.strictEqual(r.pos, r.n, 'his place is kept'); assert.match(r.title, /Madd too short · ayah 110:1/); }
+    else assert.deepStrictEqual([r.marks.length, r.spoken, /Ahkam/.test(r.stats)], [0, 0, false]);
+    await p.close();
+  }
+});
+
+test('layout: nothing runs off the side at phone, tablet and desktop width — listening, stopped, self-check, result', async () => {
+  for (const width of [320, 360, 390, 820, 1366]) {
+    const p = await open({ unit: 'page', page: 50 }); await p.setViewportSize({ width, height: 760 });
+    await p.evaluate(() => document.documentElement.classList.add('mac'));
+    const off = () => p.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      return [...document.querySelectorAll('body *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && (r.right > vw + 1 || r.left < -1) && getComputedStyle(e).visibility !== 'hidden' && !e.closest('#log'); })
+        .map(e => (e.id || e.className || e.tagName) + ' ' + Math.round(e.getBoundingClientRect().right) + '>' + vw).slice(0, 5);
+    });
+    assert.deepStrictEqual(await off(), [], `start ${width}`);
+    assert.strictEqual(await p.evaluate(() => [...document.querySelectorAll('.ln')].filter(l => l.scrollWidth > l.clientWidth + 1).length), 0, `mushaf lines ${width}`);
+    await startTasmi(p);
+    await p.evaluate(async () => { const w = sp(0, 14).split(' '); w[9] = 'خطأ'; await recite(w.join(' ')); });
+    assert.match((await state(p)).card, /show/); assert.deepStrictEqual(await off(), [], `stopped ${width}`);
+    // the word on the card and what was said don't touch
+    assert.ok(await p.evaluate(() => scWhy.getBoundingClientRect().top >= scWord.getBoundingClientRect().bottom - 1));
+    await p.evaluate(() => { scGo.click(); doneBtn.click(); }); assert.deepStrictEqual(await off(), [], `result ${width}`);
+    await p.evaluate(() => { sClose.click(); document.querySelector('#modeSeg [data-m=self]').click(); }); assert.deepStrictEqual(await off(), [], `self-check ${width}`);
+    await p.close();
+  }
+});

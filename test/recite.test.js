@@ -366,3 +366,58 @@ test('sounds model: a phrase that comes again further on is taken as the near on
   for (let k = 1; k < 8; k++) { const r = q.feed(pos, 'وَعلَمُۥۥءَننننَكُمغَيرُمُعجِزِللَااهِ', true, k * 0.3); pos = r.pos; assert.strictEqual(r.stop, null); }
   assert.ok(pos <= wi + 3);
 });
+
+// ---------- ahkam (tajweed) against Husain bs's lengths ----------
+const { timed, windowsOf } = require('./sounds');
+/** a passage said with these lengths, played to the tracker as live windows → the ahkam it settles, and its stops */
+function hearHukm(sn, a, b, over) {
+  const U = soundsOf(passageOf(sn, a, b)), n = U[U.length - 1].wi + U[U.length - 1].n, tr = R.tracker([], n, { ph: U, makharij: true, hukm: true });
+  let pos = 0; const got = [], stops = [];
+  for (const w of windowsOf(timed(sn, a, b, over))) {
+    const r = tr.feed(pos, w.ph, w.full, w.t, w.lp);
+    got.push(...(r.hukm || [])); if (r.stop) { stops.push(r.stop); tr.forget(r.stop.wi); pos = r.stop.wi + 1; } else pos = r.pos;
+  }
+  return { got, bad: got.filter(h => !h.ok), stops, U };
+}
+const unitAt = (U, start) => U.findIndex(u => u.forms[0].startsWith(start));
+
+test('ahkam: each rule of the book is found on its word', () => {
+  const kinds = (sn, a, b) => soundsOf(passageOf(sn, a, b)).flatMap(u => (u.hukm || []).map(h => [u.wi + h.x, h.kind]));
+  assert.ok(kinds(1, 7, 7).some(([, k]) => k === 'laz'), 'ٱلضَّآلِّينَ');
+  assert.ok(kinds(110, 1, 1).some(([w, k]) => k === 'mut' && w === 1), 'جَآءَ');
+  assert.ok(kinds(108, 1, 1).some(([w, k]) => k === 'ghu' && w === 0) && kinds(108, 1, 1).some(([w, k]) => k === 'mun' && w === 0), 'إِنَّآ أَعۡطَيۡنَٰكَ');
+  assert.ok(kinds(99, 7, 7).some(([w, k]) => k === 'idg' && w === 0), 'فَمَن يَعۡمَلۡ');
+  assert.ok(kinds(104, 1, 1).some(([, k]) => k === 'idl'), 'هُمَزَةٖ لُّمَزَةٍ');
+  assert.ok(kinds(98, 4, 4).some(([, k]) => k === 'iql'), 'مِنۢ بَعۡدِ');
+  assert.ok(kinds(105, 4, 4).some(([, k]) => k === 'sha'), 'تَرۡمِيهِم بِحِجَارَةٖ');
+  // ۞ before the word, and هَٰٓأَنتُمۡ / يَٰٓأَيُّهَا: munfasil although written as one word
+  assert.deepStrictEqual(kinds(35, 15, 15).filter(([w]) => w === 0).map(x => x[1]).filter(k => k[0] === 'm'), ['mun']);
+  // a place where Husain bs's own munfasil is long (لَنَآ أَوۡ 7:53) is left free
+  const w753 = passageOf(7, 53, 53), i = w753.S ? w753.S[0].d.findIndex(d => d.startsWith('لَنَآ')) : 22;
+  assert.ok(!kinds(7, 53, 53).some(([w, k]) => k === 'mun' && w === i));
+});
+
+test('ahkam: recited with Husain bs\'s lengths → all fine, and no word stops', () => {
+  for (const [sn, a, b] of [[1, 1, 7], [110, 1, 3], [108, 1, 3], [99, 1, 8]]) {
+    const r = hearHukm(sn, a, b);
+    assert.deepStrictEqual(r.bad, [], `${sn}`); assert.deepStrictEqual(r.stops, [], `${sn}`); assert.ok(r.got.length >= (sn === 1 ? 1 : 3), `${sn}: ${r.got.length} judged`);
+  }
+});
+
+test('ahkam: a madd or ghunna cut short is marked on its word, with both lengths — and is never a word mistake', () => {
+  let U = soundsOf(passageOf(110, 1, 3)), x = unitAt(U, 'جَا');
+  let r = hearHukm(110, 1, 3, { [x]: 8 });
+  assert.deepStrictEqual(r.bad.map(h => [h.wi, h.kind]), [[U[x].wi, 'mut']]); assert.deepStrictEqual(r.stops, []);
+  assert.ok(r.bad[0].sec < 0.5 && r.bad[0].his > 1.2, JSON.stringify(r.bad[0]));
+  U = soundsOf(passageOf(108, 1, 3)); x = U.findIndex(u => u.hukm.some(h => h.kind === 'ghu'));
+  r = hearHukm(108, 1, 3, { [x]: raw => raw.replace('نننن', 'نن') });
+  assert.ok(r.bad.some(h => h.kind === 'ghu' && h.wi === U[x].wi), JSON.stringify(r.bad)); assert.deepStrictEqual(r.stops, []);
+});
+
+test('ahkam: madd munfasil — short like Husain bs is right, stretched is marked', () => {
+  const U = soundsOf(passageOf(108, 1, 3)), x = U.findIndex(u => u.hukm.some(h => h.kind === 'mun'));
+  const P = JSON.parse(fs.readFileSync(path.join(__dirname, '../site/phon/108.json'))), raw = P[0][x][1], cut = raw.search(/[اۥۦ]{4,}/);
+  const play = f => { const o = []; [...raw].forEach((c, i) => o.push([c, i >= cut && i < cut + 4 ? f : raw.slice(i, i + 4) === c.repeat(4) || (c === 'ن') ? 5 : 3])); return o; };
+  assert.ok(hearHukm(108, 1, 3, { [x]: play(2) }).bad.every(h => h.kind !== 'mun'));
+  assert.ok(hearHukm(108, 1, 3, { [x]: play(11) }).bad.some(h => h.kind === 'mun'));
+});
