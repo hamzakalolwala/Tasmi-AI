@@ -98,8 +98,9 @@
     },
     /** the right word is being spoken: don't send it (the mic hears the speakers); afterwards start from fresh audio */
     pause(on) { paused = on; if (!on) { floor = written; sentUpTo = -1; } },
-    /** the word (sura, ayah, its place in the ayah from 0) in Husain's voice, when his recordings hold it */
-    voice: (sn, an, w) => voiceN ? `voice?sn=${sn}&an=${an}&w=${w}` : null,
+    /** the word (sura, ayah, its place in the ayah from 0) in Husain's voice, when his recordings hold it; held: a correction of
+     *  ahkam, with the sound the word shares with the next one (v: the browser keeps a clip for a day — not an older cut) */
+    voice: (sn, an, w, held) => voiceN ? `voice?sn=${sn}&an=${an}&w=${w}${held ? '&h=1' : ''}&v=${window.TASMI_V || ''}` : null,
     modelState() { return ready ? `on this computer: ${model} (${device})` : 'connecting to this computer'; },
     /** why Husain's voice can't be played on this computer ('' = it can, or was never set up) */
     voiceError: () => voiceWhy,

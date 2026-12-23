@@ -164,7 +164,7 @@
   }
   function reset() {
     W = passage.map(() => ({ st: 'p', everWrong: false, heard: '' }));
-    hkSeen = 0; tailTill = 0; $('hkNote').className = '';
+    hkSeen = 0; tailTill = 0; hkGap = null; trail.length = 0; $('hkNote').className = '';
     pos = 0; selfPtr = 0; hints = new Set(); heardFinal = ''; interim = ''; dropN = 0; live = null; hideStop();
     if (typeof verdicts !== 'undefined') { verdicts.clear(); if (verifying) clearTimeout(verifying.timer); verifying = null; qt = null; googleDone = googleNow = ''; weak = false; quality.length = 0; }
     render();
@@ -481,7 +481,7 @@
     ev.text = Recite.unloop(ev.text);
     const text = fatiha ? ev.text : Recite.withoutPreamble(ev.text);
     const before = pos;
-    const r = qt.feed(pos, sounds ? ev.ph : Recite.prep(text), !!ev.full, performance.now() / 1000, sounds && $('gopOn').checked ? ev.lp : null);
+    const r = qt.feed(pos, sounds ? ev.ph : Recite.prep(text), !!ev.full || cutByGap(ev), performance.now() / 1000, sounds && $('gopOn').checked ? ev.lp : null);
     if (sounds && r.stop && r.stop.heard) r.stop.heard = prettyPh(r.stop.heard);
     if (before >= passage.length) { ahkam(r.hukm); return render(); }   // (past the end: only the last word's ahkam were still to come)
     // the model can't follow this recitation (too fast — hadr — or too noisy): most of what it hears isn't in the
@@ -497,8 +497,16 @@
     lastWindowAt = Date.now();
     if (r.pos < before) return render();
     for (let i = pos; i < r.pos; i++) mark(i, 'ok');
-    const moved = r.pos > pos;
+    let moved = r.pos > pos;
+    if (moved && !r.stop) hkGap = null;                     // (moved up to a missing word: a word half heard before the stop)
     pos = r.pos;
+    const on = afterGap(r);
+    if (on > pos) {
+      addLog({ heard: '', result: `${on - pos === 1 ? wordName(pos) : `words ${pos + 1}–${on}`} not heard — the microphone was off while the word before was being corrected; not counted as skipped` });
+      for (; pos < on; pos++) { qt.accept(pos); mark(pos, 'ok'); }
+      moved = true; r.stop = null; hkGap = null;
+    }
+    trail.push([Date.now(), pos]); while (trail.length && Date.now() - trail[0][0] > 12000) trail.shift();
     // stuck on a word the model keeps mishearing (or merging with the next one) for 2 windows: if Google heard it
     // said right, take Google's word for it and move on
     stuck = moved || r.stop ? 0 : stuck + 1;
@@ -508,7 +516,9 @@
     // last few windows is enough)
     fronts.push(r.frontier); if (fronts.length > 3) fronts.shift();
     const last = pos === passage.length - 1, pastIt = r.frontier > pos || (last && Math.max(...fronts) >= pos - 1);
-    if ((stuck >= 2 || (last && stuck >= 1)) && pastIt) {
+    // (sounds: a window every 0.3 s — the last word gets 1.5 s to be judged by the model first; and never a word it hears wrong)
+    const heardWrong = sounds && r.status && /^(mk|wr)$/.test(r.status[pos] || '');
+    if ((last ? stuck >= (sounds ? 5 : 1) : stuck >= 2) && pastIt && !heardWrong) {
       const google = (googleDone + ' ' + googleNow).trim();
       // (never for a word any window heard wrong: Google would just write the real ayah over the reciter's mistake)
       for (let n = 0; n < 2 && pos < passage.length && (pos < r.frontier || pos === passage.length - 1) && qt.votes(pos).bad === 0 && Recite.confirm(T, pos, google).said === 'said'; n++) {
@@ -535,6 +545,36 @@
   window.__tasmiWindow = window_;
   // ---------- ahkam (tajweed), as Hamza's book teaches them, held against Husain bs's reading (recite.js: hukmOf, HUSAIN) ----------
   let tailTill = 0, hkSeen = 0, hkT = 0;
+  // A stop on ahkam keeps his place, so he may recite on while the word is being said — with the microphone off: those
+  // words are never heard, and were called "skipped". hkGap: as many words from there on as he can have said meanwhile
+  // (at his own speed) are not a skip; it ends with the first new word heard.
+  let hkGap = null; const trail = [];
+  function gapEnds() {                                      // the microphone is on again
+    if (!hkGap || hkGap.t1) return;
+    hkGap.t1 = Date.now();
+    const a = trail[0], b = trail[trail.length - 1], dt = a ? (b[0] - a[0]) / 1000 : 0;
+    const perSec = dt > 3 ? Math.min(3.5, Math.max(1, (b[1] - a[1]) / dt)) : 1.5;
+    // (the last second before the stop was heard too late to count)
+    hkGap.n = Math.min(8, Math.ceil(perSec * ((hkGap.t1 - hkGap.heard) / 1000 + 1.2)) + 1);
+  }
+  /** the first windows after it begin wherever he is, maybe in the middle of a word — unless he was silent first */
+  function cutByGap(ev) {
+    if (!hkGap || !hkGap.t1 || Date.now() - hkGap.t1 > 7000) return false;
+    const g = ev.lp ? Recite.phLp(ev.lp) : null;
+    return !(g && g.at.length && g.at[0] > 8);
+  }
+  /** where he is when he is heard again after it: the first of two words heard right, or one long one heard twice — all
+   *  at once, or the page stays behind him (each of the words not heard used to wait for its own windows: up to 8 s) */
+  function afterGap(r) {
+    if (!hkGap || !hkGap.t1 || !r.status) return -1;
+    const end = Math.min(passage.length, hkGap.pos + hkGap.n), said = i => /^(ok|wr|mk)$/.test(r.status[i] || '');
+    let f = pos; while (f <= end && !said(f)) f++;
+    if (f > end || f === pos) return -1;
+    let right = 0; for (let i = f; i <= r.frontier; i++) if (r.status[i] === 'ok') right++;
+    const u = PU && PU.find(x => f >= x.wi && f < x.wi + x.n), twice = hkGap.at === f && right >= 1 && !!u && u.forms[0].length / u.n >= 5;
+    hkGap.at = right ? f : -1;
+    return right >= 2 || twice || (r.stop && r.stop.kind === 'ms' && r.stop.wi === pos) ? f : -1;
+  }
   const ahkamOn = () => $('ahkamOn').checked && $('gopOn').checked;
   // what to call them, and what is asked for
   const HUKM = {
@@ -574,11 +614,12 @@
   /** "Stop me on ahkam": the card and Husain's voice, but his place is kept — he may say it again or just go on */
   function hukmStop(h) {
     const s = hukmSay(h);
+    hkGap = { pos, heard: lastWindowAt, t1: 0, n: 0 };
     stop = { i: h.wi, kind: 'hk', heard: '' };
     $('stopCard').className = 'show hk'; document.body.classList.add('stopped');
     $('scTitle').textContent = `${s.name} · ayah ${refOf(h.wi)}`; $('scWord').textContent = wordName(h.wi);
     $('scWhy').textContent = `${s.what[0].toUpperCase() + s.what.slice(1)} — ${s.ask}.`; $('scRight').style.display = '';
-    render(); say(h.wi);
+    render(); say(h.wi, false, true);
   }
   // ---------- the Mac server (server/tasmi_server.py): a bigger model on a computer, the phone's own as fallback ----------
   let earsWere = '', serverFails = 0;
@@ -632,7 +673,7 @@
     if (verifying) { clearTimeout(verifying.timer); verifying = null; }
   }
   function correct(res, d, text) {
-    forgetVerdicts(d.stop);
+    forgetVerdicts(d.stop); hkGap = null;
     googleDone = googleNow = ''; if (qt) qt.forget(d.stop);
     for (let i = pos; i < d.stop; i++) mark(i, 'ok');
     mark(d.stop, d.kind === 'ms' ? 'ms' : 'wr', d.heard);
@@ -669,7 +710,7 @@
   function arabicVoice() { if (!voices.length) loadVoices(); return voices.find(x => /^ar[-_]SA/i.test(x.lang)) || voices.find(x => /^ar/i.test(x.lang)) || null; }
   let warnedVoice = false;
   /** pause listening, say the word, listen again (only if still wanted: the reciter may have stopped meanwhile) */
-  function say(i, asked) {                                  // asked: tapped, so also with "Say the right word" off
+  function say(i, asked, held) {                            // asked: tapped, so also with "Say the right word" off; held: ahkam
     const word = speakable(wordName(i));
     const my = ++sayToken;
     muted = true; if (L) L.stop(); listening = wantListen;
@@ -677,6 +718,7 @@
     const resume = () => {
       if (my !== sayToken) return;                    // a newer word is being said, or listening was stopped
       muted = false; try { if (window.TasmiMac) TasmiMac.pause(false); } catch (e) {}
+      gapEnds();
       if (wantListen && mode === 'mic' && document.visibilityState !== 'hidden') { heardFinal = ''; interim = ''; dropN = 0; if (L.start() === false) { wantListen = false; listening = false; note(NOTES.error, true); } else listening = true; }
       else listening = false;
       setMain(); status(); render();
@@ -684,7 +726,7 @@
     if (TEST && window.__spoken) { window.__spoken.push(word); setTimeout(resume, 30); return; }
     // Husain's own voice (his recordings, on the Mac): the word cut from where he recites it
     let url = null;
-    try { const [ai, k] = passage[i]; if (window.TasmiMac && TasmiMac.voice) url = TasmiMac.voice(S[ai].sn, S[ai].an, k); } catch (e) {}
+    try { const [ai, k] = passage[i]; if (window.TasmiMac && TasmiMac.voice) url = TasmiMac.voice(S[ai].sn, S[ai].an, k, !!held); } catch (e) {}
     if (url && (asked || $('voiceOn').checked)) {
       const a = new Audio(url); say.a = a;
       let done = false; const fin = () => { if (!done) { done = true; setTimeout(resume, 400); } };
@@ -824,7 +866,7 @@
   });
   $('doneBtn').addEventListener('click', finish);
   $('scGo').addEventListener('click', () => { hideStop(); if (!wantListen && mode === 'mic') startListening(); });
-  $('scAgain').addEventListener('click', () => { if (stop) say(stop.i, true); });
+  $('scAgain').addEventListener('click', () => { if (stop) say(stop.i, true, stop.kind === 'hk'); });
   $('scRight').addEventListener('click', () => {
     if (!stop) return;
     if (stop.kind === 'hk') { W[stop.i] = { ...W[stop.i], hk: (W[stop.i].hk || []).map(h => ({ ...h, ok: true })) }; hideStop(); return render(); }
@@ -872,7 +914,9 @@
   $('nextU').addEventListener('click', () => step(1));
   $('copyLog').addEventListener('click', () => {
     const text = JSON.stringify({ unit: unitLabel, page: location.origin + location.pathname, version: VER, ua: navigator.userAgent,
-      model: ears_() ? (() => { try { return ears_().modelState(); } catch (e) { return 'yes'; } })() + ($('quranOn').checked ? '' : ' (switched off)') : 'none on this page: Google only', log, quranModelWindows: winLog.slice(-60) }, null, 1);
+      model: ears_() ? (() => { try { return ears_().modelState(); } catch (e) { return 'yes'; } })() + ($('quranOn').checked ? '' : ' (switched off)') : 'none on this page: Google only', log,
+      // what was measured of each hukm: [ayah, word, rule, right?, his seconds, Husain's at his speed]
+      ahkam: ahkamOn() ? W.flatMap((w, i) => (w.hk || []).map(h => [refOf(i), wordName(i), h.kind, h.ok || !!h.fixed, h.sec, h.his])) : 'off', quranModelWindows: winLog.slice(-60) }, null, 1);
     if (window.__tasmiCopy && window.__tasmiCopy(text)) return toastNote('Log copied. Paste it to Claude.');
     navigator.clipboard.writeText(text)
       .then(() => toastNote('Log copied. Paste it to Claude.'), () => toastNote('Could not copy.'));

@@ -404,7 +404,7 @@
             // (the passage's last unit is always at the window's end: nothing comes after it)
             if (!atEdge || res.ended) good[wi] = (good[wi] || 0) + 1; else edgeVoted[wi] = true;
           }
-          else if (okAfter(wi) && (wi > pos || res.overlap)) {
+          else if ((okAfter(wi) || (res.lastWrong && wi === n - 1)) && (wi > pos || res.overlap)) {
             // clear evidence — 3+ right words heard after it in this window — counts twice: stop now, not a window later
             const after = Object.entries(res.status).filter(([x, s2]) => +x > wi && s2 === 'ok').length;
             // (the per-frame scores leave no doubt — a mishearing scores near the expected sounds — : counts at once)
@@ -958,8 +958,20 @@
     }
     // the end: all of the window heard, the last unit possibly cut short (a prefix of it heard)
     let best = NEG, bj = -1, edgeEnd = null;
+    const quiet = !G || !G.to.length || G.T - G.to[G.to.length - 1] >= 6;   // (0.24 s of quiet: he has stopped)
     for (let j = 0; j <= K; j++) {
-      const v = sc[j * Wd + N]; if (v > best) { best = v; bj = j; edgeEnd = null; }
+      const v = sc[j * Wd + N];
+      // (the passage's last word heard whole but wrong scores the same as one the window cut short, which isn't judged —
+      // a slip on the last word was never caught: يُظۡلَمُونَ said with ز. Nothing comes after it: it is taken as whole)
+      let wrongEnd = false;
+      if (j === K && u1 === U.length && v <= best && !(edgeEnd && edgeEnd.j < K - 1)) {
+        const at = j * Wd + N, L = U[u1 - 1].forms[0].length, said = N - bk[at] % Wd;
+        const whole = edgeEnd && rows(edgeEnd.j, edgeEnd.i, edgeEnd.x).pre[N - edgeEnd.i] === 0;
+        // (another word altogether scores a little less than "cut short" or than the word before it stretched over it: with
+        // the frames showing that he has stopped, the last word is what he said last)
+        if (!whole) wrongEnd = (edgeEnd && v === best) || (!!G && quiet && how[at] === 1 && v >= best - 3.5 && said >= Math.max(3, L / 2));
+      }
+      if (v > best || wrongEnd) { best = v; bj = j; edgeEnd = null; }
       if (j < K) for (const x of inner(U[u0 + j])) if (x <= 9) for (let i = Math.max(0, N - 30); i < N; i++) {
         const r = rows(j, i, x), e = N - i; if (e >= r.pre.length || r.pre[e]) continue;
         const g = sc[j * Wd + i] - (bk[j * Wd + i] < 0 ? 0 : 0.6 * U[u0 + j].starts[x]) - 0.5 + e;
@@ -974,6 +986,7 @@
     if (best <= 0) return null;
     const status = {}, heardAs = {}, edge = [], sure = {}, hold = []; let firstWi = Infinity, lastWi = -1, hits = 0;
     let ended = false;                                     // the passage's last unit heard to its end
+    let lastWrong = false;                                 // … and wrong (judged only once he has stopped)
     const markW = (w, st, text) => {
       status[w] = st; if (text != null) heardAs[w] = text;
       if (st !== 'ms') { firstWi = Math.min(firstWi, w); lastWi = Math.max(lastWi, w); }
@@ -1042,6 +1055,7 @@
         return;
       }
       if (startEdge && (u.n === 1 || !phWords(u, bestF, x0))) return;
+      if (u0 + j === U.length - 1 && e === N) { if (!quiet) return; lastWrong = true; }
       if (gop) {
         // the expected sounds nearly as likely on these frames as what the best guess wrote: the model isn't sure — no vote
         const [t0, t1] = phFrames(G, map, i, e);
@@ -1067,9 +1081,9 @@
     // the edge unit after the chain (if any) was marked above; statuses before pos are not judged
     const hukm = hold.filter(x => !status[x.wi] || status[x.wi] === 'ok');   // (a wrong or skipped word is a mistake, not a hukm)
     for (const k of Object.keys(status)) if (+k < pos) delete status[k];
-    return { hukm, beat: gop && opts.hukm ? phBeat(G, map) : null, spans, status, heard: heardAs, edge, sure, ended, frontier: lastWi, firstWi: firstWi === Infinity ? pos : firstWi, overlap: firstWi < pos || pos === 0, hits, heardN: N };
+    return { hukm, beat: gop && opts.hukm ? phBeat(G, map) : null, spans, status, heard: heardAs, edge, sure, ended, lastWrong, frontier: lastWi, firstWi: firstWi === Infinity ? pos : firstWi, overlap: firstWi < pos || pos === 0, hits, heardN: N };
   }
 
-  const API = { HUSAIN, hukmOf, phLp, phNormIdx, phViterbi, phNorm, phUnits, trackPh, phWithoutPreamble, consistent, unloop, norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
+  const API = { HUSAIN, hukmOf, phLp, phNormIdx, phViterbi, phNorm, phUnits, phWords, trackPh, phWithoutPreamble, consistent, unloop, norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Recite = API;
 })(typeof self !== 'undefined' ? self : this);
