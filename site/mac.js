@@ -11,12 +11,17 @@
   const RATE = 16000, RING = RATE * 16;
   const ring = new Float32Array(RING);
   let written = 0, sentUpTo = -1, live = false, busy = false, timer = null, ctx = null, stream = null, src = null, node = null;
-  let ready = false, model = '', device = '', paused = false, floor = 0, voiceN = 0;
+  let ready = false, model = '', device = '', paused = false, floor = 0, voiceN = 0, voiceWhy = '';
   const session = Math.random().toString(36).slice(2);
 
-  fetch('health').then(r => r.json()).then(h => {
+  // (a request that fails — the Mac busy just then — is tried again: without an answer the page is left with Google only)
+  const ask = n => fetch('health', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null), e => {
+    if (n >= 4) throw e;
+    return new Promise(res => setTimeout(res, 400 * 2 ** n)).then(() => ask(n + 1));
+  });
+  window.__macTried = ask(0).then(h => {
     if (!h || !h.ok) return;
-    ready = true; model = h.model; device = h.device; voiceN = h.voice || 0;
+    ready = true; model = h.model; device = h.device; voiceN = h.voice || 0; voiceWhy = h.voiceError || '';
     document.documentElement.classList.add('mac');
     window.TasmiMac = api;                                         // only now: a plain web server on localhost is not one
   }).catch(() => {});
@@ -96,6 +101,8 @@
     /** the word (sura, ayah, its place in the ayah from 0) in Husain's voice, when his recordings hold it */
     voice: (sn, an, w) => voiceN ? `voice?sn=${sn}&an=${an}&w=${w}` : null,
     modelState() { return ready ? `on this computer: ${model} (${device})` : 'connecting to this computer'; },
+    /** why Husain's voice can't be played on this computer ('' = it can, or was never set up) */
+    voiceError: () => voiceWhy,
     ready: () => ready,
   };
 })();

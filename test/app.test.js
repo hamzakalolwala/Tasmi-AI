@@ -483,3 +483,32 @@ test('layout: nothing runs off the side at phone, tablet and desktop width — l
     await p.close();
   }
 });
+
+test('who is listening is always said: on a Mac without the Quran model → a box with the way to the Mac page; the log says it too', async () => {
+  const ctx = await browser.newContext({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/159.0.0.0 Safari/537.36' });
+  const go = async health => {
+    const p = await ctx.newPage(); await p.addInitScript(FAKE_SR);
+    if (health) await p.route('**/health', r => r.fulfill({ json: { ok: true, model: 'sounds', device: 'coreml', voice: 0, ...health } }));
+    await p.addInitScript(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__clip = t; } } }); });
+    await p.goto(base + '/site/index.html?test=1'); await p.waitForFunction(() => window.__app && __app.passage.length > 0); await p.waitForTimeout(200);
+    return p;
+  };
+  const p = await go(null);
+  assert.strictEqual(await p.isVisible('#gOnly'), true);
+  assert.strictEqual(await p.getAttribute('#gOnly a', 'href'), 'http://localhost:8765/');
+  await p.click('#gCopy'); assert.match(await p.evaluate(() => __clip), /^curl .*run-on-mac\.sh \| bash$/);
+  for (const width of [320, 390, 1366]) { await p.setViewportSize({ width, height: 760 }); assert.strictEqual(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'fits ' + width); }
+  await startTasmi(p); assert.strictEqual(await p.textContent('#status'), 'Listening · Google');
+  await p.evaluate(() => document.getElementById('copyLog').click());
+  const log = JSON.parse(await p.evaluate(() => __clip)); assert.match(log.model, /Google only/); assert.match(log.page, /index\.html/); assert.ok(log.version);
+  const m = await go({ voiceError: 'ffmpeg is missing' });                              // the Mac page: no box; why his voice is not there
+  assert.strictEqual(await m.isVisible('#gOnly'), false, 'no box on the Mac page'); assert.match(await m.textContent('#note'), /Husain bs's voice can't be played: ffmpeg is missing/);
+  await startTasmi(m); assert.strictEqual(await m.textContent('#status'), 'Listening', 'the model has a moment to answer');
+  // the first two requests for the model fail (the Mac is busy) → asked again, not left with Google
+  const b = await ctx.newPage(); await b.addInitScript(FAKE_SR); let n = 0;
+  await b.route('**/health', r => (++n <= 2 ? r.abort() : r.fulfill({ json: { ok: true, model: 'sounds', device: 'coreml', voice: 5 } })));
+  await b.goto(base + '/site/index.html?test=1'); await b.waitForFunction(() => window.TasmiMac, null, { timeout: 8000 }); await b.waitForTimeout(100);
+  assert.strictEqual(await b.isVisible('#gOnly'), false, 'the model answered at the third try'); assert.strictEqual(n, 3);
+  await ctx.close();
+  const o = await open(); assert.strictEqual(await o.isVisible('#gOnly'), false, 'not on other devices'); await o.close();
+});

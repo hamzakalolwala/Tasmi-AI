@@ -58,6 +58,10 @@ select{-webkit-appearance:none;appearance:none;text-overflow:ellipsis;padding-ri
 .sh{display:block;text-align:center;font-size:23px;color:var(--gold);margin:4px 0 8px;line-height:1.9}
 .note{margin-top:12px;font-size:14px;padding:10px 12px;border-radius:11px;background:var(--amber2);color:#5b3a06;display:none}
 .note.show{display:block}
+#gOnly{margin:0 0 14px;padding:13px 15px;border-radius:14px;background:var(--amber2);border:1px solid #ecd2a0;color:#5b3a06;font-size:14px;line-height:1.45}
+#gOnly p{margin:5px 0 0}#gOnly .sub{color:inherit;font-size:13px;text-align:left}#gOnly .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#gOnly a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;background:var(--green);color:#fff;border-color:var(--green)}
+.listening.google #status{color:#5b3a06;background:var(--amber2);border-color:#ecd2a0}.listening.google #status::before{background:#c98a1b}
 .appOnly{display:none}
 .native .appOnly,.mac .appOnly{display:flex}
 .native .checks,.mac .checks,.native details.appOnly{display:block}
@@ -182,6 +186,12 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
     <h1>Tasmi AI<span lang="ar">تسميع</span></h1>
     <div class="sub" id="status">Loading…</div>
   </header>
+  <div id="gOnly" hidden>
+    <b>Google is listening on this page, not the Quran model.</b>
+    <p>It gets more words wrong, and there is no makharij, harakat, ahkam or Husain bs's voice here. On the Mac mini, use the Mac page.</p>
+    <div class="row"><a class="btn sm" href="http://localhost:8765/">Open the Mac page</a><button class="btn sm" id="gCopy">Copy the Terminal line</button></div>
+    <p class="sub">If it doesn't open: paste the line into Terminal first, and leave Terminal open.</p>
+  </div>
 
   <div class="card">
     <div id="sel">
@@ -283,10 +293,10 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
   </div>
 </div></dialog>
 
-<script src="native.js?v=40"></script>
-<script src="mac.js?v=40"></script>
-<script src="recite.js?v=40"></script>
-<script>window.TASMI_V = "40";</script>
-<script src="app.js?v=40"></script>
+<script src="native.js?v=41"></script>
+<script src="mac.js?v=41"></script>
+<script src="recite.js?v=41"></script>
+<script>window.TASMI_V = "41";</script>
+<script src="app.js?v=41"></script>
 </body>
 </html>

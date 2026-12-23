@@ -16,7 +16,7 @@ GET  /             → the Tasmi AI page itself (from --site, default ./site): o
 
     python3 tasmi_server.py --local               # this computer only: nothing reachable from the network
 """
-import argparse, json, os, re, secrets, socket, subprocess, sys, threading, time
+import argparse, json, os, re, secrets, shutil, socket, subprocess, sys, threading, time
 
 # these models are public: never send a saved Hugging Face login (an expired one makes every download fail with 401)
 for k in ('HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN'):
@@ -221,12 +221,26 @@ def main():
     print(f'Ready on {where} in {time.time() - t0:.0f} s — one {sec:g} s check takes {per:.2f} s here.', flush=True)
 
     # Husain's voice: where each word is said in his recordings (build-voice.sh makes it); a word is cut on request
-    voice = {}
+    voice, voice_why = {}, ''
+    ffmpeg = shutil.which('ffmpeg') or next((f for f in ('/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg') if os.path.exists(f)), None)
     try:
         voice = json.load(open(os.path.join(a.voice, 'index.json'), encoding='utf-8'))
-        print(f"Husain's voice: {len(voice['words'])} words — the corrections are said in his voice.", flush=True)
+        # can his recordings really be opened here? (moved, or macOS doesn't let Terminal into Downloads: say it now,
+        # instead of the robot voice without a word)
+        bad = {}
+        for i, f in enumerate(voice['files']):
+            try:
+                with open(f, 'rb') as fh: fh.read(1)
+            except PermissionError: bad[i] = 'macOS does not let Terminal open his recordings (System Settings, Privacy & Security, Files and Folders, Terminal: Downloads)'
+            except OSError: bad[i] = f'his recordings are not in {os.path.dirname(f)} any more'
+        if not ffmpeg: voice_why = 'ffmpeg is missing (in Terminal: brew install ffmpeg)'
+        elif len(bad) == len(voice['files']): voice_why = next(iter(bad.values()), 'no recordings')
+        if voice_why: voice = {}; print(f"Husain's voice can't be played: {voice_why}.", flush=True)
+        else:
+            if bad: voice['words'] = {k: x for k, x in voice['words'].items() if x[0] not in bad}; print(f"({len(bad)} of his recordings can't be opened: {next(iter(bad.values()))})", flush=True)
+            print(f"Husain's voice: {len(voice['words'])} words — the corrections are said in his voice.", flush=True)
     except FileNotFoundError:
-        pass
+        print("(Husain's voice is not set up on this computer: server/build-voice.sh)", flush=True)
     except Exception as e:
         print(f"(Husain's voice not loaded: {e})", flush=True)
     clips, clips_lock = {}, threading.Lock()
@@ -240,7 +254,7 @@ def main():
             if key in clips: return clips[key]
         fi, t0, t1 = x[0], x[1], x[2]
         try:
-            wav = subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(t0), '-t', str(round(t1 - t0, 2)), '-i', voice['files'][fi],
+            wav = subprocess.run([ffmpeg, '-v', 'error', '-ss', str(t0), '-t', str(round(t1 - t0, 2)), '-i', voice['files'][fi],
                                   '-af', 'afade=t=in:d=0.03,areverse,afade=t=in:d=0.08,areverse', '-ac', '1', '-ar', '22050', '-f', 'wav', '-'],
                                  check=True, capture_output=True, timeout=10).stdout
         except Exception:
@@ -261,7 +275,7 @@ def main():
         def do_GET(self):
             if self.path.startswith('/health'):
                 return self._send(200, {'ok': True, 'model': ears.name, 'device': ears.device, 'ears': ears.kind,
-                                        'voice': len(voice.get('words', {}))})
+                                        'voice': len(voice.get('words', {})), 'voiceError': voice_why})
             if self.path.startswith('/voice'):
                 # GET /voice?sn=67&an=3&w=2 → the word in Husain's voice (wav); token as t= for the phone (an <audio> sends no headers)
                 from urllib.parse import urlparse, parse_qs
