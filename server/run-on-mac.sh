@@ -17,12 +17,14 @@ TMP="$(mktemp -d)"
 curl -fsSL -o "$TMP/tasmi.zip" "https://codeload.github.com/hamzakalolwala/Tasmi-AI/zip/refs/heads/$BRANCH"
 unzip -q "$TMP/tasmi.zip" -d "$TMP"
 SRC="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | head -1)"
-rm -rf site && cp -R "$SRC/site" site && cp "$SRC/server/tasmi_server.py" tasmi_server.py && cp "$SRC/server/phonemes.py" phonemes.py && cp "$SRC/server/voice_sounds.py" "$SRC/server/voice_align.js" .
+rm -rf site && cp -R "$SRC/site" site && cp "$SRC/server/tasmi_server.py" tasmi_server.py && cp "$SRC/server/phonemes.py" phonemes.py && cp "$SRC/server/voice_sounds.py" "$SRC/server/voice_align.js" "$SRC/server/voice_split.js" .
 rm -rf "$TMP"
 if [ ! -d venv ]; then echo "First time: setting up Python (a few minutes)…"; python3 -m venv venv; fi
 . venv/bin/activate
 python3 -m pip install -q --upgrade pip
 python3 -m pip install -q torch transformers numpy coremltools
+# Husain's voice made before every word had a clip of its own: split the joined ones (once, a few seconds)
+if [ -f "$HOME/tasmi-voice/index.json" ] && command -v node >/dev/null; then node voice_split.js site "$HOME/tasmi-voice" || echo "(his joined words could not be split)"; fi
 # public models: don't send a saved (maybe expired) Hugging Face login
 unset HF_TOKEN HUGGING_FACE_HUB_TOKEN
 export HF_HUB_DISABLE_IMPLICIT_TOKEN=1

@@ -421,3 +421,18 @@ test('ahkam: madd munfasil — short like Husain bs is right, stretched is marke
   assert.ok(hearHukm(108, 1, 3, { [x]: play(2) }).bad.every(h => h.kind !== 'mun'));
   assert.ok(hearHukm(108, 1, 3, { [x]: play(11) }).bad.some(h => h.kind === 'mun'));
 });
+
+test('sounds: a slip on the passage\'s last word is caught (Hamza\'s log: يُظۡلَمُونَ said with ز was let through)', () => {
+  const words = JSON.parse(fs.readFileSync(path.join(__dirname, '../site/words/2.json'))), P = JSON.parse(fs.readFileSync(path.join(__dirname, '../site/phon/2.json')));
+  const sents = [{ ...words[280], sn: 2, an: 281 }], pas = sents[0].d.map((_, k) => [0, k]);
+  const run = end => {
+    const tr = R.tracker(R.tokens(sents, pas), pas.length, { makharij: true, ph: R.phUnits(sents, pas, (s, a) => P[a - 1]) });
+    let pos = pas.length - 4, t = 0; const out = [];
+    for (const h of ['كَسَبَت', 'كَسَبَتوَهُم', 'كَسَبَتوَهُملَاا', 'كَسَبَتوَهُملَاا' + end.slice(0, 4), ...Array(8).fill('كَسَبَتوَهُملَاا' + end)]) { const r = tr.feed(pos, h, false, t, null); t += 0.33; pos = r.pos; if (r.stop) return [r.stop.wi, r.stop.kind, pas.length]; }
+    return [pos, 'none', pas.length];
+  };
+  let [wi, kind, n] = run('يُزلَمُۥۥن'); assert.deepStrictEqual([wi, kind], [n - 1, 'mk']);
+  [wi, kind, n] = run('يُظلَمُۥۥن'); assert.deepStrictEqual([wi, kind], [n, 'none']);
+  [wi, kind, n] = run('يَعلَمُۥۥن'); assert.deepStrictEqual([wi, kind], [n - 1, 'wr']);
+});
+

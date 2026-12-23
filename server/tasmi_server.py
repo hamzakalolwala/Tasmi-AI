@@ -237,7 +237,9 @@ def main():
         elif len(bad) == len(voice['files']): voice_why = next(iter(bad.values()), 'no recordings')
         if voice_why: voice = {}; print(f"Husain's voice can't be played: {voice_why}.", flush=True)
         else:
-            if bad: voice['words'] = {k: x for k, x in voice['words'].items() if x[0] not in bad}; print(f"({len(bad)} of his recordings can't be opened: {next(iter(bad.values()))})", flush=True)
+            if bad:
+                for m in ('words', 'held'): voice[m] = {k: x for k, x in voice.get(m, {}).items() if x[0] not in bad}
+                print(f"({len(bad)} of his recordings can't be opened: {next(iter(bad.values()))})", flush=True)
             print(f"Husain's voice: {len(voice['words'])} words — the corrections are said in his voice.", flush=True)
     except FileNotFoundError:
         print("(Husain's voice is not set up on this computer: server/build-voice.sh)", flush=True)
@@ -245,11 +247,12 @@ def main():
         print(f"(Husain's voice not loaded: {e})", flush=True)
     clips, clips_lock = {}, threading.Lock()
 
-    def clip(sn, an, w):
-        """the word as a wav (cut from his recording with ffmpeg), or None"""
-        x = voice.get('words', {}).get(f'{sn}:{an}:{w}')
+    def clip(sn, an, w, held=False):
+        """the word as a wav (cut from his recording with ffmpeg), or None; held: with the sound it shares with the next word"""
+        k = f'{sn}:{an}:{w}'
+        x = (held and voice.get('held', {}).get(k)) or voice.get('words', {}).get(k)
         if not x: return None
-        key = (sn, an, w)
+        key = (sn, an, w, held)
         with clips_lock:
             if key in clips: return clips[key]
         fi, t0, t1 = x[0], x[1], x[2]
@@ -277,14 +280,14 @@ def main():
                 return self._send(200, {'ok': True, 'model': ears.name, 'device': ears.device, 'ears': ears.kind,
                                         'voice': len(voice.get('words', {})), 'voiceError': voice_why})
             if self.path.startswith('/voice'):
-                # GET /voice?sn=67&an=3&w=2 → the word in Husain's voice (wav); token as t= for the phone (an <audio> sends no headers)
+                # GET /voice?sn=67&an=3&w=2 → the word in Husain's voice (wav; h=1: for a correction of ahkam); token as t= for the phone (an <audio> sends no headers)
                 from urllib.parse import urlparse, parse_qs
                 q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
                 mine = self.client_address[0] in ('127.0.0.1', '::1')
                 if not mine and not secrets.compare_digest(q.get('t', ''), token):
                     return self._send(403, {'error': 'wrong token'})
                 try:
-                    wav = clip(int(q['sn']), int(q['an']), int(q['w']))
+                    wav = clip(int(q['sn']), int(q['an']), int(q['w']), q.get('h') == '1')
                 except (KeyError, ValueError):
                     return self._send(400, {'error': 'sn, an, w'})
                 if not wav:

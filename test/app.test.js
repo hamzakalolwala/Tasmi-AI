@@ -413,7 +413,7 @@ test('a wrong interim guess that Chrome rewrites a moment later is not a mistake
 });
 
 // ---------- ahkam (tajweed): marked against Husain bs's lengths, never a word mistake ----------
-const { timed, windowsOf } = require('./sounds');
+const { timed, windowsOf, fromWord } = require('./sounds');
 /** an-Nasr with جَآءَ held `madd` frames, sent as the Mac server's windows */
 async function sayNasr(p, madd) {
   const wins = windowsOf(timed(110, 1, 3, madd ? { 1: madd } : {}));
@@ -433,13 +433,18 @@ async function sayNasr(p, madd) {
       title: document.getElementById('scTitle').textContent, shown };
   }, wins);
 }
-test('ahkam: a madd cut short is marked without stopping; said like Husain bs → nothing marked; in the result', async () => {
+test('ahkam: a madd cut short is marked without stopping (switched off); said like Husain bs → nothing marked; in the result', async () => {
   const p = await open({ unit: 'range', surah: 110, from: 1, to: 3 });
+  assert.strictEqual(await p.isChecked('#ahkamStop'), true, 'stops on ahkam by default');
+  await p.evaluate(() => document.getElementById('ahkamStop').click());
   await startTasmi(p); await p.evaluate(() => { window.TasmiMac = { setLive() {}, pause() {}, voice: () => null, modelState: () => 'on' }; });
   const r = await sayNasr(p, 8);
   assert.deepStrictEqual([r.pos, r.wrong, r.spoken, r.stop, r.shown], [r.n, 0, 0, null, 0]);
   assert.deepStrictEqual(r.marks, [1]);
   assert.match(r.note, /Madd too short/); assert.match(r.note, /Husain bs about/);
+  await p.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__clip = t; } } }); document.getElementById('copyLog').click(); });
+  const inLog = JSON.parse(await p.evaluate(() => __clip)).ahkam;
+  assert.ok(inLog.some(h => h[0] === '110:1' && h[2] === 'mut' && h[3] === false && h[4] < h[5]), 'the log says what was measured');
   await p.evaluate(() => document.querySelectorAll('.w')[1].click());
   assert.match(await p.evaluate(() => document.getElementById('wdBody').textContent), /Recited correctly.*Madd too short/);
   await p.evaluate(() => { document.getElementById('wdClose').click(); document.getElementById('doneBtn').click(); });
@@ -497,7 +502,8 @@ test('who is listening is always said: on a Mac without the Quran model → a bo
   assert.strictEqual(await p.isVisible('#gOnly'), true);
   assert.strictEqual(await p.getAttribute('#gOnly a', 'href'), 'http://localhost:8765/');
   await p.click('#gCopy'); assert.match(await p.evaluate(() => __clip), /^curl .*run-on-mac\.sh \| bash$/);
-  for (const width of [320, 390, 1366]) { await p.setViewportSize({ width, height: 760 }); assert.strictEqual(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'fits ' + width); }
+  for (const width of [320, 390, 1366]) { await p.setViewportSize({ width, height: 760 }); await p.waitForTimeout(300);   // (the lines are fitted 0.12 s after a resize)
+    assert.strictEqual(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'fits ' + width); }
   await startTasmi(p); assert.strictEqual(await p.textContent('#status'), 'Listening · Google');
   await p.evaluate(() => document.getElementById('copyLog').click());
   const log = JSON.parse(await p.evaluate(() => __clip)); assert.match(log.model, /Google only/); assert.match(log.page, /index\.html/); assert.ok(log.version);
@@ -509,6 +515,55 @@ test('who is listening is always said: on a Mac without the Quran model → a bo
   await b.route('**/health', r => (++n <= 2 ? r.abort() : r.fulfill({ json: { ok: true, model: 'sounds', device: 'coreml', voice: 5 } })));
   await b.goto(base + '/site/index.html?test=1'); await b.waitForFunction(() => window.TasmiMac, null, { timeout: 8000 }); await b.waitForTimeout(100);
   assert.strictEqual(await b.isVisible('#gOnly'), false, 'the model answered at the third try'); assert.strictEqual(n, 3);
+  // a mistake asks for its own word only; the hold of a joined word only for ahkam; a new version asks for a new clip
+  const V = await b.evaluate(() => window.TASMI_V), clip = held => b.evaluate(h => TasmiMac.voice(2, 275, 28, h), held);
+  assert.deepStrictEqual([await clip(false), await clip(true)], [`voice?sn=2&an=275&w=28&v=${V}`, `voice?sn=2&an=275&w=28&h=1&v=${V}`]);
   await ctx.close();
   const o = await open(); assert.strictEqual(await o.isVisible('#gOnly'), false, 'not on other devices'); await o.close();
+});
+
+test('the correction in Husain\'s voice: only the word itself is asked for — with its hold when it is for ahkam', async () => {
+  const go = async (hk) => {
+    const p = await open({ unit: 'range', surah: 110, from: 1, to: 3 }); await startTasmi(p);
+    await p.evaluate(() => { window.__asked = []; delete window.__spoken;
+      window.TasmiMac = { setLive() {}, pause() {}, voice: (...x) => { __asked.push(x); return null; }, modelState: () => 'on' }; });
+    const tl = hk ? timed(110, 1, 3, { 1: 8 }) : fromWord(timed(110, 1, 3), 2);     // (from the 3rd word: two skipped)
+    const r = await p.evaluate(async wins => {
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      __tasmiWindow({ type: 'window', text: '', ph: '', ms: 300, via: 'server', model: 'sounds' }); await wait(500);
+      for (const w of wins) { if (__app.stop) break; __tasmiWindow({ type: 'window', text: '', ph: w.ph, lp: w.lp, full: w.full, ms: 300, via: 'server', model: 'sounds' }); await wait(200); }
+      const [ai, k] = __app.passage[__app.stop.i]; return { kind: __app.stop.kind, asked: __asked, at: [110, ai + 1, k] };
+    }, windowsOf(tl));
+    await p.close(); return r;
+  };
+  const [w, h] = await Promise.all([go(false), go(true)]);
+  assert.notStrictEqual(w.kind, 'hk'); assert.deepStrictEqual(w.asked, [[...w.at, false]]);
+  assert.strictEqual(h.kind, 'hk'); assert.deepStrictEqual(h.asked, [[...h.at, true]]);
+});
+
+test('ahkam: he recites on while the correction is said (microphone off) → those words are not "skipped"; a real skip later is', async () => {
+  const tl = timed(110, 1, 3, { 1: 8 });
+  for (const cut of ['on', 'skip']) {
+    const p = await open({ unit: 'range', surah: 110, from: 1, to: 3 }); await startTasmi(p);
+    await p.evaluate(() => { window.TasmiMac = { setLive() {}, pause() {}, voice: () => null, modelState: () => 'on' }; });
+    const wins = windowsOf(tl);
+    const r = await p.evaluate(async ([wins, cut]) => {
+      const wait = ms => new Promise(r => setTimeout(r, ms)), send = w => __tasmiWindow({ type: 'window', text: '', ph: w.ph, lp: w.lp, full: w.full, ms: 300, via: 'server', model: 'sounds' });
+      send({ ph: '' }); await wait(500);
+      let i = 0; for (; i < wins.length && !__app.stop; i++) { send(wins[i]); await wait(25); }
+      const at = __app.pos, title = document.getElementById('scTitle').textContent;
+      await wait(150);
+      return { i, at, title };
+    }, [wins, cut]);
+    assert.match(r.title, /Madd too short/);
+    // after it: heard again from 2 words on (said while the microphone was off) — or from 9 words on (a real skip)
+    const after = windowsOf(fromWord(tl, r.at + (cut === 'on' ? 2 : 9)));
+    const e = await p.evaluate(async wins => {
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      for (const w of wins) { __tasmiWindow({ type: 'window', text: '', ph: w.ph, lp: w.lp, full: false, ms: 300, via: 'server', model: 'sounds' }); await wait(200); if (document.getElementById('stopCard').className === 'show') break; }
+      return { pos: __app.pos, n: __app.passage.length, wrong: __app.W.map((w, i) => (w.everWrong ? i : -1)).filter(i => i >= 0) };
+    }, after);
+    if (cut === 'on') assert.deepStrictEqual([e.pos, e.wrong], [e.n, []]); else assert.ok(e.wrong.length === 1, 'a real skip is still caught ' + JSON.stringify(e));
+    await p.close();
+  }
 });

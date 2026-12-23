@@ -18,7 +18,7 @@ curl -fsSL -o "$TMP/tasmi.zip" "https://codeload.github.com/hamzakalolwala/Tasmi
 unzip -q "$TMP/tasmi.zip" -d "$TMP"
 SRC="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | head -1)"
 rm -rf site && cp -R "$SRC/site" site
-cp "$SRC/server/tasmi_server.py" "$SRC/server/phonemes.py" "$SRC/server/voice_sounds.py" "$SRC/server/voice_align.js" .
+cp "$SRC/server/tasmi_server.py" "$SRC/server/phonemes.py" "$SRC/server/voice_sounds.py" "$SRC/server/voice_align.js" "$SRC/server/voice_split.js" .
 rm -rf "$TMP"
 if [ ! -d venv ]; then echo "First time: setting up Python (a few minutes)…"; python3 -m venv venv; fi
 . venv/bin/activate
@@ -34,4 +34,5 @@ echo "${#FILES[@]} recordings. Finding the sounds in each (finished ones are ski
 caffeinate -i python3 voice_sounds.py "$OUT" "${FILES[@]}"
 echo "Finding each word…"
 node voice_align.js site "$OUT"
+node voice_split.js site "$OUT"
 echo "Done. Now run run-on-mac.sh as usual: the corrections are said in Husain's voice."

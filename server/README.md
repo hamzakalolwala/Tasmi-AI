@@ -70,7 +70,9 @@ curl -fsSL https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/claude/ador
 `voice_sounds.py` runs the sounds model over each recording (6 s windows every 4 s, the middle 4 s kept) and keeps each
 sound's start and end; `voice_align.js` places each recording in the Quran (10-sound pieces voted over the whole
 Quran) and follows it with the app's own matcher (`Recite.trackPh`), keeping each word heard as expected →
-`~/tasmi-voice/index.json` (`"sn:an:k": [file, start, end]`). The server loads it (`--voice`), `GET /voice?sn=&an=&w=`
+`~/tasmi-voice/index.json` (`"sn:an:k": [file, start, end]`). `voice_split.js` then gives every word a clip of its own (words
+said joined, like مِن رَّبِّهِۦ, shared one: 2–6 words were said for one mistake); `run-on-mac.sh` runs it by itself on an older
+index, which it keeps as `index.joined.json`. The server loads it (`--voice`), `GET /voice?sn=&an=&w=`
 cuts the word with ffmpeg (wav; `t=` = the token for the phone), and the page plays it on a mistake instead of the
 robot voice (robot voice only for a word not found). Tested on Husary's al-Mulk 1–6: 60 of 67 words found, each clip
 re-checked by the model as exactly its word.
