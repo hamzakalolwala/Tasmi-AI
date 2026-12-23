@@ -743,7 +743,17 @@
     if (mode === 'self') { $('mainTxt').textContent = 'Reveal next ayah'; $('hintBtn').textContent = 'Next word'; }
     else { $('mainTxt').textContent = listening ? 'Stop listening' : (W.some(w => w.st !== 'p') ? 'Continue' : 'Start tasmi'); $('hintBtn').textContent = 'Hint'; }
   }
-  function status() { document.body.classList.toggle('listening', listening && mode !== 'self'); $('status').textContent = mode === 'self' ? 'Self-check' : listening ? 'Listening' : 'Ready'; }
+  /** who judges right now: the Quran model, or only Google (no model on this page, switched off, or not answering) */
+  let liveSince = 0;
+  const googleOnly = () => !quranWanted() || (!quranLive() && Date.now() - liveSince > 12000);
+  function status() {
+    const on = listening && mode !== 'self';
+    if (!on) liveSince = 0; else if (!liveSince) liveSince = Date.now();
+    const g = on && googleOnly();
+    document.body.classList.toggle('listening', on); document.body.classList.toggle('google', g);
+    $('status').textContent = mode === 'self' ? 'Self-check' : on ? (g ? 'Listening · Google' : quranLive() ? 'Listening · Quran model' : 'Listening') : 'Ready';
+  }
+  setInterval(() => { if (listening) status(); }, 1500);
   function note(msg, isErr) { $('note').innerHTML = msg || ''; $('note').classList.toggle('show', !!msg); if (isErr) $('note').dataset.err = 1; else delete $('note').dataset.err; }
   let toastT = 0;
   function toastNote(msg) { note(msg); clearTimeout(toastT); toastT = setTimeout(() => note(''), 6000); }
@@ -861,11 +871,19 @@
   $('prevU').addEventListener('click', () => step(-1));
   $('nextU').addEventListener('click', () => step(1));
   $('copyLog').addEventListener('click', () => {
-    const text = JSON.stringify({ unit: unitLabel, ua: navigator.userAgent, log, quranModelWindows: winLog.slice(-60) }, null, 1);
+    const text = JSON.stringify({ unit: unitLabel, page: location.origin + location.pathname, version: VER, ua: navigator.userAgent,
+      model: ears_() ? (() => { try { return ears_().modelState(); } catch (e) { return 'yes'; } })() + ($('quranOn').checked ? '' : ' (switched off)') : 'none on this page: Google only', log, quranModelWindows: winLog.slice(-60) }, null, 1);
     if (window.__tasmiCopy && window.__tasmiCopy(text)) return toastNote('Log copied. Paste it to Claude.');
     navigator.clipboard.writeText(text)
       .then(() => toastNote('Log copied. Paste it to Claude.'), () => toastNote('Could not copy.'));
   });
+
+  // on a Mac without the Quran model (the website, or the page left open after the server stopped): say so, and where to go
+  const MAC_LINE = 'curl -fsSL https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/claude/adoring-cray-26ezrk/server/run-on-mac.sh | bash';
+  Promise.resolve(window.__macTried).then(() => {
+    $('gOnly').hidden = !!ears_() || !/Macintosh/.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
+  });
+  $('gCopy').addEventListener('click', () => navigator.clipboard.writeText(MAC_LINE).then(() => { $('gCopy').textContent = 'Copied ✓'; }, () => { $('gCopy').textContent = 'Could not copy'; }));
 
   // ---------- start ----------
   (async () => {
@@ -879,6 +897,10 @@
     if (sel) for (const [k, v] of Object.entries(sel)) if ($(k) && v != null) { const old = $(k).value; $(k).value = v; if ($(k).value !== String(v)) $(k).value = old; }
     try { await build(); } catch (e) { lsSet('tasmi.sel', null); $('unit').value = 'page'; $('page').value = 1; $('surah').value = 1; await build(); } showHist(); setMain(); status();
     if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) note('This browser has no speech recognition. Open the page in <b>Google Chrome</b>, or use <b>Self-check</b>.');
+    Promise.resolve(window.__macTried).then(() => {
+      const why = window.TasmiMac && TasmiMac.voiceError && TasmiMac.voiceError();
+      if (why) note(`Husain bs's voice can't be played: ${esc(why)}. The computer's voice is used instead.`);
+    });
     if (TEST) window.__app = { get pos() { return pos; }, get W() { return W; }, get passage() { return passage; }, get S() { return S; },
       get T() { return T; }, get stop() { return stop; }, get listening() { return listening; }, hukm: l => { ahkam(l); render(); } };
   })();
