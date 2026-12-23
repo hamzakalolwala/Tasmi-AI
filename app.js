@@ -11,12 +11,14 @@
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   // ---------- state ----------
-  let SURAHS = [], DIV = null, START = [], S = [], passage = [], T = [], W = [], spans = [];
+  let SURAHS = [], DIV = null, LINES = null, START = [], S = [], passage = [], T = [], W = [], spans = [];
   let pos = 0, mode = 'mic', listening = false, selfPtr = 0, hints = new Set(), stop = null, unitLabel = '';
   let heardFinal = '', interim = '', live = null, muted = false;
   const ears_ = () => (window.TasmiNative && TasmiNative.setLive ? TasmiNative : window.TasmiMac) || null;
   const log = [];
-  const disp = (ai, k) => S[ai].d[k];
+  // (the text writes the open tanweens with other marks — ٗ ٞ ٖ — that the font lacks or draws as something else)
+  const TANWEEN = { '\u0657': '\u08F0', '\u065E': '\u08F1', '\u0656': '\u08F2' };
+  const disp = (ai, k) => S[ai].d[k].replace(/[\u0656\u0657\u065E]/g, c => TANWEEN[c]);
   const wordName = i => passage[i] ? disp(passage[i][0], passage[i][1]) : '';
   const ayahRef = (sn, an) => `${sn}:${an}`;
   const refOf = i => ayahRef(S[passage[i][0]].sn, S[passage[i][0]].an);
@@ -106,19 +108,57 @@
     S = ayat; passage = [];
     S.forEach((a, ai) => a.d.forEach((_, k) => passage.push([ai, k])));
     T = Recite.tokens(S, passage);
+    layout();
+    reset(); setMain();
+  }
+  /** the passage's words on the page, in the printed mushaf's lines ("Mushaf lines") or running on */
+  function layout() {
     const box = $('mushaf'); box.innerHTML = ''; spans = [];
-    const frag = document.createDocumentFragment();
+    const frag = document.createDocumentFragment(), byLine = !!LINES && $('linesOn').checked;
+    box.classList.toggle('lines', byLine);
+    let into = frag, lineId = 0;
     passage.forEach(([ai, k], i) => {
-      if (k === 0 && S[ai].an === 1) { const h = document.createElement('span'); h.className = 'sh'; h.textContent = 'سورة ' + SURAHS[S[ai].sn - 1][1]; frag.appendChild(h); }
+      const a = S[ai];
+      if (k === 0 && a.an === 1) { const h = document.createElement('span'); h.className = 'sh'; h.textContent = 'سورة ' + SURAHS[a.sn - 1][1]; frag.appendChild(h); lineId = 0; }
+      if (byLine) {
+        const id = lineOf(a, k);
+        if (id !== lineId) {
+          if (lineId && id >> 4 !== lineId >> 4) { const e = document.createElement('div'); e.className = 'pg'; e.textContent = (id >> 4).toLocaleString('ar-EG'); frag.appendChild(e); }
+          into = document.createElement('div'); into.className = 'ln'; into.dataset.line = id; frag.appendChild(into); lineId = id;
+        }
+      }
       const sp = document.createElement('span'); sp.className = 'w p'; sp.textContent = disp(ai, k); sp.dataset.i = i;
-      spans.push(sp); frag.appendChild(sp); frag.appendChild(document.createTextNode(' '));
-      if (k === S[ai].d.length - 1) {
-        const am = document.createElement('span'); am.className = 'am'; am.textContent = S[ai].an.toLocaleString('ar-EG');
-        frag.appendChild(am); frag.appendChild(document.createTextNode(' '));
+      spans.push(sp); into.appendChild(sp); into.appendChild(document.createTextNode(' '));
+      if (k === a.d.length - 1) {
+        const am = document.createElement('span'); am.className = 'am'; am.textContent = a.an.toLocaleString('ar-EG');
+        into.appendChild(am); into.appendChild(document.createTextNode(' '));
       }
     });
-    box.appendChild(frag);
-    reset(); setMain();
+    box.appendChild(frag); fitLines();
+  }
+  function relayout() { layout(); render(); }
+  /** page × 16 + line of a word in the printed Madani mushaf (site/lines.json) */
+  function lineOf(a, k) { const r = LINES[a.sn - 1][a.an - 1]; let j = 0; while (j < r.length - 2 && k >= r[j + 1]) { k -= r[j + 1]; j += 2; } return r[j]; }
+  /** mushaf lines: one text size at which the lines fit the width (a few long ones a little smaller), the words spread
+   *  over the line; a line the passage starts or ends inside keeps its words at that end */
+  function fitLines() {
+    const box = $('mushaf'), L = [...box.querySelectorAll('.ln')];
+    if (!L.length) return;
+    box.style.setProperty('--fs', '20px'); L.forEach(l => { l.style.fontSize = ''; l.style.maxWidth = ''; l.className = 'ln fit'; });
+    let width = L[0].parentNode.clientWidth - parseFloat(getComputedStyle(box).paddingLeft) * 2;
+    if (width <= 0) return;
+    const w = L.map(l => l.getBoundingClientRect().width / 20);       // each line's width per px of text size
+    const sorted = [...w].sort((a, b) => a - b), usual = sorted[Math.floor(0.9 * (sorted.length - 1))];
+    const fs = Math.min(34, width / usual);
+    if (fs === 34) { width = Math.ceil(usual * fs); L.forEach(l => { l.style.maxWidth = width + 'px'; }); }   // a wide screen: the page keeps its shape, centred
+    box.style.setProperty('--fs', fs.toFixed(2) + 'px');
+    // does the passage start inside a printed line (the ayah before ends on it)?
+    const a0 = S[0], inside = a0.an > 1 && LINES[a0.sn - 1][a0.an - 2].slice(-2)[0] === lineOf(a0, 0);
+    L.forEach((l, x) => {
+      const short = w[x] * fs < width * 0.72;
+      l.className = 'ln' + (!short ? '' : x === 0 && inside ? ' tail' : x === L.length - 1 ? ' head' : ' mid');
+      if (w[x] * fs > width) l.style.fontSize = (width / w[x]).toFixed(2) + 'px';
+    });
   }
   function reset() {
     W = passage.map(() => ({ st: 'p', everWrong: false, heard: '' }));
@@ -444,7 +484,9 @@
     // passage here. Then Google judges, as without the model, until the model matches again.
     if (sounds ? ev.ph.length >= 12 : Recite.prep(text).length >= 3) { quality.push(r.quality || 0); if (quality.length > 5) quality.shift(); }
     const avg = quality.length >= 3 ? quality.reduce((a, b) => a + b, 0) / quality.length : 1;
-    if (!weak && avg < 0.4) { weak = true; addLog({ heard: ev.text, result: `Quran model can't follow here (matched ${Math.round(avg * 100)}%) — Google listens` }); }
+    // (not for the sounds model: it follows any speed, and a low match there is talk between ayat — Google judging
+    // then stopped on words said right)
+    if (!weak && !sounds && avg < 0.4) { weak = true; addLog({ heard: ev.text, result: `Quran model can't follow here (matched ${Math.round(avg * 100)}%) — Google listens` }); }
     else if (weak && avg >= 0.55) { weak = false; qt.forget(pos); addLog({ heard: ev.text, result: `Quran model follows again (matched ${Math.round(avg * 100)}%)` }); }
     if (weak) { lastWindowAt = 0; return render(); }
     if (!quranLive()) { googleDone = (googleDone + ' ' + heardFinal + ' ' + interim).trim().split(/\s+/).slice(-40).join(' '); heardFinal = ''; interim = ''; googleNow = ''; }
@@ -561,7 +603,7 @@
     .replace(/ٱ/g, 'ا')                                  // alef wasla
     .replace(/ۡ/g, 'ْ')                                  // small sukun-head → sukun
     .replace(/([ىي])ٰ/g, '$1').replace(/ٰ/g, 'ا')         // superscript alef → alef (not after ى: عَلَىٰ)
-    .replace(/[ٗ]/g, 'ً').replace(/[ٞ]/g, 'ٌ').replace(/[ٖ]/g, 'ٍ')   // open tanween marks → tanween
+    .replace(/[ٗ\u08F0]/g, 'ً').replace(/[ٞ\u08F1]/g, 'ٌ').replace(/[ٖ\u08F2]/g, 'ٍ')   // open tanween marks → tanween
     .replace(/ٔ/g, 'ء').replace(/ٕ/g, 'ء')               // hamza above / below as a mark → hamza
     .replace(/[^ء-يً-ْ ]/g, '')      // anything else (waqf signs, small waw/ya, madd…) out
     .replace(/\s+/g, ' ').trim();
@@ -585,6 +627,19 @@
       setMain(); status(); render();
     };
     if (TEST && window.__spoken) { window.__spoken.push(word); setTimeout(resume, 30); return; }
+    // Husain's own voice (his recordings, on the Mac): the word cut from where he recites it
+    let url = null;
+    try { const [ai, k] = passage[i]; if (window.TasmiMac && TasmiMac.voice) url = TasmiMac.voice(S[ai].sn, S[ai].an, k); } catch (e) {}
+    if (url && $('voiceOn').checked) {
+      const a = new Audio(url); say.a = a;
+      let done = false; const fin = () => { if (!done) { done = true; setTimeout(resume, 400); } };
+      const fallback = () => { if (!done) { done = true; robot(); } };       // not in his recordings: the phone's voice
+      a.onended = fin; a.onerror = fallback; setTimeout(fin, 7000);
+      a.play().catch(fallback);
+      return;
+    }
+    robot();
+    function robot() {
     if (!$('voiceOn').checked || !window.speechSynthesis) { setTimeout(resume, 700); return; }
     try {
       if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
@@ -596,6 +651,7 @@
       u.onend = fin; u.onerror = fin; setTimeout(fin, 4000);
       setTimeout(() => { if (my === sayToken) speechSynthesis.speak(u); else fin(); }, 60);
     } catch (e) { resume(); }
+    }
   }
 
   // ---------- rendering ----------
@@ -720,6 +776,11 @@
   $('serverTest').addEventListener('click', () => { setServer(); $('serverState').textContent = '— testing…'; try { TasmiNative.testServer(); } catch (e) {} });
   if ($('serverUrl').value) $('serverBox').open = true;
   setServer();
+  $('linesOn').checked = lsGet('emuhaffiz.linesOn', true);
+  // the words already marked stay marked: only the lines are laid out again
+  $('linesOn').addEventListener('change', () => { lsSet('emuhaffiz.linesOn', $('linesOn').checked); relayout(); });
+  let fitT = 0; addEventListener('resize', () => { clearTimeout(fitT); fitT = setTimeout(fitLines, 120); });
+  if (document.fonts && document.fonts.ready) document.fonts.addEventListener('loadingdone', fitLines);
   ['hideT', 'voiceOn', 'quranOn', 'makharijOn', 'gopOn'].forEach(id => {
     const saved = lsGet('emuhaffiz.' + id, null); if (saved !== null) $(id).checked = saved;
     $(id).addEventListener('change', () => { lsSet('emuhaffiz.' + id, $(id).checked); if (id === 'quranOn') { lastWindowAt = 0; setLive(); } if (id === 'makharijOn') qt = null; render(); });
@@ -740,6 +801,7 @@
     try { if (window.caches) caches.delete('emuhaffiz-tajweed-v2'); } catch (e) { /* the old tajweed model's download */ }
     try { [SURAHS, DIV] = await Promise.all([getJSON('surahs.json?v=' + VER), getJSON('divisions.json?v=' + VER)]); }
     catch (e) { $('status').textContent = 'Offline'; note('Could not load the Quran text — check your internet connection, then reload the page.', true); return; }
+    try { LINES = await getJSON('lines.json?v=' + VER); } catch (e) { /* the text just runs on, without the mushaf's lines */ }
     START = [0, 1]; for (let n = 1; n < 114; n++) START.push(START[n] + SURAHS[n - 1][3]);
     $('surah').innerHTML = SURAHS.map(s => `<option value="${s[0]}">${s[0]}. ${s[2]} · ${s[1]}</option>`).join('');
     const sel = lsGet('tasmi.sel', null);
