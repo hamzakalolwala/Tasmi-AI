@@ -500,10 +500,11 @@
     let moved = r.pos > pos;
     if (moved && !r.stop) hkGap = null;                     // (moved up to a missing word: a word half heard before the stop)
     pos = r.pos;
-    if (r.stop && r.stop.kind === 'ms' && hkGap && hkGap.t1 && r.stop.wi < hkGap.pos + hkGap.n) {
-      qt.accept(pos); mark(pos, 'ok');
-      addLog({ heard: '', result: `${wordName(pos)} not counted as skipped — the microphone was off while the word before was being corrected` });
-      pos++; moved = true; r.stop = null;
+    const on = afterGap(r);
+    if (on > pos) {
+      addLog({ heard: '', result: `${on - pos === 1 ? wordName(pos) : `words ${pos + 1}–${on}`} not heard — the microphone was off while the word before was being corrected; not counted as skipped` });
+      for (; pos < on; pos++) { qt.accept(pos); mark(pos, 'ok'); }
+      moved = true; r.stop = null; hkGap = null;
     }
     trail.push([Date.now(), pos]); while (trail.length && Date.now() - trail[0][0] > 12000) trail.shift();
     // stuck on a word the model keeps mishearing (or merging with the next one) for 2 windows: if Google heard it
@@ -561,6 +562,18 @@
     if (!hkGap || !hkGap.t1 || Date.now() - hkGap.t1 > 7000) return false;
     const g = ev.lp ? Recite.phLp(ev.lp) : null;
     return !(g && g.at.length && g.at[0] > 8);
+  }
+  /** where he is when he is heard again after it: the first of two words heard right, or one long one heard twice — all
+   *  at once, or the page stays behind him (each of the words not heard used to wait for its own windows: up to 8 s) */
+  function afterGap(r) {
+    if (!hkGap || !hkGap.t1 || !r.status) return -1;
+    const end = Math.min(passage.length, hkGap.pos + hkGap.n), said = i => /^(ok|wr|mk)$/.test(r.status[i] || '');
+    let f = pos; while (f <= end && !said(f)) f++;
+    if (f > end || f === pos) return -1;
+    let right = 0; for (let i = f; i <= r.frontier; i++) if (r.status[i] === 'ok') right++;
+    const u = PU && PU.find(x => f >= x.wi && f < x.wi + x.n), twice = hkGap.at === f && right >= 1 && !!u && u.forms[0].length / u.n >= 5;
+    hkGap.at = right ? f : -1;
+    return right >= 2 || twice || (r.stop && r.stop.kind === 'ms' && r.stop.wi === pos) ? f : -1;
   }
   const ahkamOn = () => $('ahkamOn').checked && $('gopOn').checked;
   // what to call them, and what is asked for

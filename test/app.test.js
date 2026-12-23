@@ -522,6 +522,23 @@ test('who is listening is always said: on a Mac without the Quran model → a bo
   const o = await open(); assert.strictEqual(await o.isVisible('#gOnly'), false, 'not on other devices'); await o.close();
 });
 
+test('ahkam: after a stop he recites on → the page is with him as soon as two words are heard again (v42: up to 8 s behind)', async () => {
+  const tl = timed(110, 1, 3, { 1: 8 });
+  const p = await open({ unit: 'range', surah: 110, from: 1, to: 3 }); await startTasmi(p);
+  await p.evaluate(() => { window.TasmiMac = { setLive() {}, pause() {}, voice: () => null, modelState: () => 'on' }; });
+  const send = w => p.evaluate(w => { __tasmiWindow({ type: 'window', text: '', ph: w.ph, lp: w.lp, full: w.full, ms: 300, via: 'server', model: 'sounds' }); return { pos: __app.pos, stop: __app.stop && __app.stop.kind }; }, w);
+  await send({ ph: '' }); await p.waitForTimeout(500);
+  let s = {}; for (const w of windowsOf(tl)) { s = await send(w); if (s.stop) break; }
+  assert.strictEqual(s.stop, 'hk'); const at = s.pos; await p.waitForTimeout(150);
+  // heard again from 3 words on; each window as the Mac sends them, 0.3 s apart
+  const rest = fromWord(tl, at + 3), first = tl[2].find(u => u[0] >= at + 3), two = tl[2].find(u => u[0] >= first[0] + 2);
+  const heardAt = (two[1] - first[1]) * 0.04; let caught = null;
+  for (const w of windowsOf(rest)) { const x = await send({ ...w, full: false }); if (x.pos > at) { caught = { t: w.t, pos: x.pos }; break; } await p.waitForTimeout(300); }
+  assert.ok(caught && caught.pos >= at + 3, 'straight to where he is: ' + JSON.stringify([at, caught]));
+  assert.ok(caught.t <= heardAt + 1, `heard two words at ${heardAt.toFixed(1)} s, followed at ${caught.t.toFixed(1)} s`);
+  await p.close();
+});
+
 test('the correction in Husain\'s voice: only the word itself is asked for — with its hold when it is for ahkam', async () => {
   const go = async (hk) => {
     const p = await open({ unit: 'range', surah: 110, from: 1, to: 3 }); await startTasmi(p);
