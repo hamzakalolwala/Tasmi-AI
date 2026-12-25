@@ -15,6 +15,8 @@ python3 -m pip install -q --upgrade pip
 python3 -m pip install -q torch transformers numpy coremltools
 curl -fsSL -o tasmi_server.py "https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/$BRANCH/server/tasmi_server.py"
 curl -fsSL -o phonemes.py "https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/$BRANCH/server/phonemes.py"
+curl -fsSL -o heavy.py "https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/$BRANCH/server/heavy.py"
+curl -fsSL -o heavy.json "https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/$BRANCH/server/heavy.json"
 # public models: don't send a saved (maybe expired) Hugging Face login
 unset HF_TOKEN HUGGING_FACE_HUB_TOKEN
 export HF_HUB_DISABLE_IMPLICIT_TOKEN=1

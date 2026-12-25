@@ -20,8 +20,10 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,sy
 button,input,select{font:inherit;color:inherit}
 button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 :focus-visible{outline:2px solid var(--green);outline-offset:2px}
-.wrap{max-width:780px;margin:0 auto;padding:16px 14px calc(120px + var(--safe))}
-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 12px}
+.app{position:fixed;inset:0;display:flex;flex-direction:column;padding-bottom:var(--bar-h,84px)}
+header{flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px 14px;padding:9px 14px}
+.tools{display:flex;justify-content:flex-end;align-items:center;gap:8px}
+.ic{width:42px;padding:0!important;display:inline-flex;align-items:center;justify-content:center}
 h1{font-size:21px;line-height:1.2;margin:0;color:var(--green);display:flex;align-items:center;gap:9px;letter-spacing:-.01em}
 h1 span{font-family:"Amiri Quran",serif;font-weight:400;font-size:20px;line-height:1;color:var(--gold);letter-spacing:0;position:relative;top:-.2em}
 .sub{color:var(--mute);font-size:13px;text-align:right}
@@ -49,16 +51,19 @@ select{-webkit-appearance:none;appearance:none;text-overflow:ellipsis;padding-ri
 .togs label:has(input:disabled){color:var(--mute);cursor:default}
 .lbl{font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--mute);margin-top:10px;padding-top:12px;border-top:1px solid var(--line)}
 .lbl + .togs{margin-top:2px}
-.unitnav{display:grid;grid-template-columns:auto 1fr auto;margin-top:12px;align-items:center;gap:10px}
-#unitDesc{text-align:center;font-size:14px;line-height:1.35;color:var(--mute)}
+.unitnav{display:flex;align-items:center;gap:8px;min-width:0}
+.unitnav .btn{flex:none}.unitnav .btn.next{background:var(--green);border-color:var(--green);color:#fff}
+#unitDesc{flex:1;min-width:0;min-height:42px;border:1px solid transparent;background:none;border-radius:12px;cursor:pointer;padding:2px 10px;text-align:center;font-size:13px;line-height:1.3;color:var(--mute)}
 #unitDesc b{color:var(--ink);font-weight:600;display:block}
 #unitDesc .dot{display:none}
 #unitDesc span{display:inline-block}
 .btn.sm{padding:0 14px;min-height:42px;font-size:14px}
-.sh{display:block;text-align:center;font-size:23px;color:var(--gold);margin:4px 0 8px;line-height:1.9}
-.note{margin-top:12px;font-size:14px;padding:10px 12px;border-radius:11px;background:var(--amber2);color:#5b3a06;display:none}
+.sh{text-align:center;color:var(--gold);line-height:var(--lh,1.9);font-family:"Amiri Quran",serif}
+.sh span{display:flex;align-items:center;justify-content:center;font-size:.86em;height:calc(var(--lh,1.9)*1em);line-height:1;margin:calc(var(--lh,1.9)*.08em) 0;padding-bottom:.42em;box-sizing:border-box;border:1px solid var(--gold2);border-radius:.4em;background:linear-gradient(90deg,var(--gb,#f3e9cf),transparent 22%,transparent 78%,var(--gb,#f3e9cf));box-shadow:inset 0 0 0 .1em var(--card),inset 0 0 0 calc(.1em + 1px) var(--gold2)}
+.bs{color:var(--ink)}
+.note{position:fixed;z-index:7;left:50%;transform:translateX(-50%);bottom:calc(var(--bar-h,84px) + 10px);width:max-content;max-width:min(560px,calc(100% - 28px));font-size:14px;padding:10px 14px;border-radius:12px;background:var(--amber2);border:1px solid #ecd2a0;color:#5b3a06;box-shadow:0 6px 22px rgba(60,48,20,.14);display:none}
 .note.show{display:block}
-#gOnly{margin:0 0 14px;padding:13px 15px;border-radius:14px;background:var(--amber2);border:1px solid #ecd2a0;color:#5b3a06;font-size:14px;line-height:1.45}
+#gOnly{flex:none;margin:0 10px 8px;padding:13px 15px;border-radius:14px;background:var(--amber2);border:1px solid #ecd2a0;color:#5b3a06;font-size:14px;line-height:1.45}
 #gOnly p{margin:5px 0 0}#gOnly .sub{color:inherit;font-size:13px;text-align:left}#gOnly .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 #gOnly a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;background:var(--green);color:#fff;border-color:var(--green)}
 .listening.google #status{color:#5b3a06;background:var(--amber2);border-color:#ecd2a0}.listening.google #status::before{background:#c98a1b}
@@ -74,16 +79,33 @@ details.server{margin-top:8px;border-top:1px solid var(--line);font-size:14px}
 .srv{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;margin:2px 0 8px}
 .srv label:first-child{grid-column:1/-1}
 .srv .btn{min-height:44px}
-#mushaf{margin-top:14px;direction:rtl;text-align:justify;font-family:"Amiri Quran",serif;font-size:27px;line-height:2.4;padding:18px 16px;min-height:200px}
-#mushaf.lines{padding:16px 10px;font-size:var(--fs,20px);line-height:2.3}
-.ln{margin:0 auto;display:flex;justify-content:space-between;align-items:baseline;white-space:nowrap}
+#mushaf{flex:1;min-height:0;margin:0 auto;width:calc(100% - 20px);max-width:1100px;direction:rtl;text-align:justify;font-family:"Amiri Quran",serif}
+/* the switch at the top: the ayat masked or shown */
+.mask{display:inline-flex;align-items:center;gap:8px}
+.mask i{width:34px;height:20px;border-radius:99px;background:#d9d2bf;position:relative;transition:background .15s}
+.mask i::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
+.mask[aria-checked=true] i{background:var(--green)}.mask[aria-checked=true] i::after{transform:translateX(14px)}
+.sheet{display:none;position:relative;height:100%;margin:0 auto;padding:9px 20px;overflow:hidden;background:var(--card);border:1px solid var(--gold2);border-radius:10px;box-shadow:inset 0 0 0 3px var(--card),inset 0 0 0 4px #ecdfbd,var(--sh);font-size:var(--fs,20px);line-height:var(--lh,2.1)}
+.sheet.on{display:flex;flex-direction:column;justify-content:center}
+.sheet.run>div{max-width:760px;width:100%;margin:0 auto}
+.ln{width:100%;margin:0 auto;display:flex;justify-content:space-between;align-items:baseline;white-space:nowrap}
 .ln.fit{width:max-content}
 .ln.tail{justify-content:flex-end}.ln.head{justify-content:flex-start}.ln.mid{justify-content:center}
-.lines .w{padding:0 .07em}
-.pg{text-align:center;font-size:14px;line-height:1;color:var(--gold);border-top:1px solid var(--line);margin:12px 0 6px;padding-top:8px}
+.ln .w{padding:0 .07em}
+/* the printed mushaf's own letters: one drawing a word */
+.qcf .w{padding:0 .045em}
+.qcf .ln .am{font-size:1em;border:0;padding:0;margin:0;min-width:0;height:auto;top:0;align-self:auto;display:block;line-height:inherit}
+#mushaf:not(.hide) .qcf .w.ok{--wb:var(--green2)}
+.ln .am:last-child{margin-left:0}
+.lehja:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;padding:10px 0;border-top:1px solid var(--line)}
+.hv{font-size:14px;color:var(--mute);margin:8px 0 0}.hv b{color:var(--ink)}.hv.R b,.hv.A b{color:#3442cf}
+.legend.tj{margin-top:9px;padding-top:9px;border-top:1px dashed var(--line)}
+.pg{text-align:center;font-size:12px;line-height:18px;color:var(--gold)}
 /* a word: its colour behind it (::before), the ring around the next one to say (::after) */
 .w{position:relative;z-index:0;padding:0 2px;cursor:pointer;transition:color .15s}
 .w::before{content:"";position:absolute;z-index:-1;inset:.42em 0 .16em;border-radius:.28em;background:var(--wb,transparent);transition:background .15s}
+.w i{font-style:normal;transition:opacity .15s}.hide .w.p i{opacity:0}
+.sheet.wait{opacity:0}
 .hide .w.p{color:transparent;user-select:none;-webkit-user-select:none}
 .hide .w.p::before{inset:calc(50% - .1em) .12em auto;height:.52em;border-radius:.2em;background:var(--bar)}
 .w.ok{color:var(--green)}
@@ -96,20 +118,21 @@ details.server{margin-top:8px;border-top:1px solid var(--line);font-size:14px}
 .w.cur::after{content:"";position:absolute;inset:.38em 0 .12em;border:2px solid var(--gold2);border-radius:.3em;pointer-events:none}
 .hide .w.p.cur::after{inset:calc(50% - .24em) 0 auto;height:.8em;border-color:var(--gold)}
 .am{display:inline-flex;align-items:center;justify-content:center;min-width:1.7em;height:1.7em;font-size:.52em;border:1.5px solid var(--gold2);border-radius:99px;color:var(--gold);margin:0 .4em;line-height:1;vertical-align:middle;padding:0 .3em .52em}
-.lines .am{font-size:.56em;margin:0 .2em;align-self:center;flex:none;position:relative;top:.3em}
+.ln .am{font-size:.56em;margin:0 .2em;align-self:center;flex:none;position:relative;top:.3em}
 .legend{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:12px 2px 0}
 .legend>span{align-items:center;gap:6px}.legend>span:not(.appOnly){display:inline-flex}
 .legend b{flex:none;width:11px;height:11px;border-radius:3px}
 .tip{font-size:13px;color:var(--mute);margin:6px 2px 0}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(62px,1fr));gap:8px;font-size:12.5px;color:var(--mute);margin:12px 0 10px}
-.stats span{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 2px;text-align:center;display:flex;flex-direction:column-reverse;gap:1px}
-.stats b{color:var(--ink);font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+.stats{display:flex;justify-content:center;flex-wrap:wrap;gap:2px 14px;font-size:12.5px;line-height:1.4;color:var(--mute);margin:0 0 6px}
+.stats b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.stopped .stats{display:none}
 .more{border-top:1px solid var(--line)}
-.bar-b{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--card);border-top:1px solid var(--line);padding:10px 14px calc(10px + var(--safe));box-shadow:0 -4px 18px rgba(60,48,20,.07)}
+.bar-b{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--card);border-top:1px solid var(--line);padding:7px 14px calc(8px + var(--safe));box-shadow:0 -4px 18px rgba(60,48,20,.07)}
 .bar-b .in{max-width:752px;margin:0 auto;display:flex;gap:8px;align-items:center}
 #prog{position:absolute;left:0;right:0;top:-1px;height:3px;overflow:hidden}
 #prog i{display:block;height:100%;width:0;background:#2f8f5f;border-radius:0 3px 3px 0;transition:width .3s}
-.heard{direction:rtl;font-size:15px;line-height:1.6;color:var(--mute);width:fit-content;max-width:min(100%,752px);margin:0 auto 7px;display:flex;justify-content:flex-end;overflow:hidden;white-space:nowrap}
+.heard{direction:rtl;font-size:14px;line-height:27px;height:27px;color:var(--mute);width:fit-content;max-width:min(100%,752px);margin:0 auto 3px;display:flex;justify-content:flex-end;overflow:hidden;white-space:nowrap;font-family:"Amiri Quran",serif}
+.heard span{unicode-bidi:isolate}.heard i{font-style:normal}.heard b{font-weight:600;color:var(--red)}.heard s{color:var(--red);text-decoration-thickness:1px;opacity:.75}
 .heard:empty,.stopped .heard{display:none}
 #hkNote{display:none;width:fit-content;max-width:min(100%,752px);margin:0 auto 9px;border:1px solid #a9d3d7;border-radius:12px;background:var(--teal2);color:#084f56;font-size:14px;line-height:1.4;text-align:left;padding:7px 12px;cursor:pointer}
 #hkNote.show{display:block}
@@ -123,10 +146,16 @@ details.server{margin-top:8px;border-top:1px solid var(--line);font-size:14px}
 @media (hover:hover){.btn:hover{background:#f8f3e7;border-color:#d5cbb5}.btn.main:hover{background:#0c4329;border-color:#0c4329}.btn.main.live:hover{background:#97190f;border-color:#97190f}.seg button:not(.on):hover{color:var(--ink)}.w:hover{--wb:#f3ecdb}}
 .lvl{flex:none;width:9px;height:9px;border-radius:50%;background:#fff;opacity:.55}
 .live .lvl{opacity:1;animation:pulse 1.6s ease-in-out infinite}
-#stopCard{position:fixed;left:0;right:0;bottom:calc(80px + var(--safe));padding:0 14px;display:none;z-index:5}
+#stopCard{position:fixed;left:0;right:0;bottom:calc(var(--bar-h,84px) + 8px);padding:0 14px;display:none;z-index:5}
 #stopCard.show{display:block;animation:up .16s ease-out}
 @keyframes up{from{transform:translateY(14px);opacity:0}}
-body.stopped .wrap{padding-bottom:470px}
+body.cardtop #stopCard{bottom:auto;top:62px}
+#scMuta{margin-top:10px;border-top:1px solid var(--line);padding-top:9px}
+#scMuta .mt{font-weight:600;font-size:14px;color:var(--amber)}
+#scMuta .mr{margin-top:7px;padding:7px 11px;border-radius:12px;background:var(--green2)}#scMuta .mr.o{background:var(--amber2)}
+#scMuta small{display:block;font-size:12.5px;color:var(--mute)}
+.mq{display:block;direction:rtl;font-family:"Amiri Quran",serif;font-size:20px;line-height:1.95}
+.mq b{font-weight:400;border-radius:6px;padding:0 3px}.mq b.g{color:#fff;background:var(--green)}.mq b.r{color:#fff;background:var(--red)}
 #stopCard .in{max-width:752px;max-height:calc(100vh - 96px);overflow:auto;margin:0 auto;background:#fff;border:1px solid var(--line);border-top:4px solid var(--red);border-radius:18px;padding:14px;box-shadow:0 12px 36px rgba(40,30,10,.24)}
 #stopCard.hk .in{border-top-color:var(--teal)}
 #scTitle{font-weight:600;font-size:16px;color:var(--red)}
@@ -138,7 +167,9 @@ body.stopped .wrap{padding-bottom:470px}
 #scGo{grid-column:1/-1}
 dialog{border:0;border-radius:20px;padding:0;max-width:460px;width:calc(100% - 28px);max-height:calc(100vh - 40px);background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(30,24,8,.32)}
 dialog::backdrop{background:rgba(24,30,26,.5)}
-.dlg{padding:20px}
+.dlg{padding:18px 20px 20px}
+.dh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:-4px -6px 10px 0}.dh h2{margin:0}.x{border-color:transparent;background:none;color:var(--mute)}
+#setDlg{max-width:520px}
 .dlg h2{margin:0 0 4px;font-size:20px;color:var(--green)}
 .dlg .sub{text-align:left}
 #wdWord{font-family:"Amiri Quran",serif;font-weight:400;font-size:38px;line-height:2;direction:rtl;text-align:center}
@@ -167,24 +198,45 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
 .hist ul{padding-left:20px;margin:0 0 12px;color:var(--mute);font-size:14px}
 .hist li{margin:5px 0}
 @media (min-width:640px){
- .wrap{padding-top:24px}.card{padding:18px}
- #sel{grid-template-columns:repeat(4,minmax(0,1fr))}
- .togs{gap:0 48px}
- #unitDesc b,#unitDesc .dot{display:inline}
+ .togs{gap:0 36px}
  .srv{grid-template-columns:minmax(0,1fr) 150px auto}.srv label:first-child{grid-column:auto}
- #mushaf.lines{padding:20px 18px}
  #stopCard .row{grid-template-columns:repeat(3,1fr)}#scGo{grid-column:auto}
 }
+/* a laptop: the correction beside the page, never over it */
+@media (min-width:1040px){
+ header{padding:6px 14px}
+ .bar-b{padding-top:6px;padding-bottom:calc(6px + var(--safe))}
+ .stats{position:absolute;left:18px;bottom:20px;margin:0;max-width:calc(50% - 400px);justify-content:flex-start}
+ #mushaf{max-width:min(720px,calc(100% - 370px));margin-right:max(360px,calc((100% - 720px)/2))}
+ #stopCard,body.cardtop #stopCard{left:auto;right:14px;top:50%;bottom:auto;width:336px;padding:0;transform:translateY(-54%)}
+ @keyframes up{from{opacity:0}}
+ #stopCard .row{grid-template-columns:1fr 1fr}#scGo{grid-column:1/-1}
+}
+/* a phone: the page buttons on a row of their own */
+@media (max-width:720px){
+ header{grid-template-columns:1fr auto;padding:7px 10px}
+ .unitnav{grid-column:1/-1;grid-row:2}.unitnav .btn{min-width:52px}
+ h1{font-size:18px}h1 span{font-size:17px}
+ #mushaf{width:calc(100% - 12px)}.sheet{padding:7px 10px}
+ .mask{padding:0 10px}.tools{gap:6px;min-width:0}body:not(.google) #status span{display:none}#status{min-width:0;overflow:hidden;text-overflow:ellipsis}h1{white-space:nowrap}
+ body.cardtop #stopCard{top:98px}
+}
+@media (max-width:480px){h1 span{display:none}}
 @media (max-width:380px){.bar-b{padding-left:10px;padding-right:10px}.bar-b .in{gap:6px}.bar-b .btn{padding:0 11px;font-size:14px}.togs{gap:0 12px}.togs label{font-size:13.5px}.bar-b .btn.main{padding:0 4px;gap:6px;font-size:14px}.big{gap:6px}}
-@media (max-height:520px){#stopCard .row{grid-template-columns:repeat(3,1fr);margin-top:8px}#scGo{grid-column:auto}#scWord{font-size:32px;line-height:1.8}body.stopped .wrap{padding-bottom:300px}}
+@media (max-height:520px){#stopCard .row{grid-template-columns:repeat(3,1fr);margin-top:8px}#scGo{grid-column:auto}#scWord{font-size:32px;line-height:1.8}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="app">
   <header>
     <h1>Tasmi AI<span lang="ar">تسميع</span></h1>
-    <div class="sub" id="status">Loading…</div>
+    <nav class="unitnav" aria-label="Page">
+      <button class="btn sm" id="prevU" aria-label="Previous page" title="Previous (←)">‹<span> Back</span></button>
+      <button id="unitDesc" aria-label="Choose what to recite" title="Choose what to recite"></button>
+      <button class="btn sm next" id="nextU" aria-label="Next page" title="Next (→)"><span>Next </span>›</button>
+    </nav>
+    <div class="tools"><div class="sub" id="status">Loading…</div><button class="btn sm mask" id="maskBtn" role="switch" aria-checked="true" title="Mask the ayat (M)">Mask<i></i></button><button class="btn sm ic" id="setBtn" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button></div>
   </header>
   <div id="gOnly" hidden>
     <b>Google is listening on this page, not the Quran model.</b>
@@ -192,51 +244,59 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
     <div class="row"><a class="btn sm" href="http://localhost:8765/">Open the Mac page</a><button class="btn sm" id="gCopy">Copy the Terminal line</button></div>
     <p class="sub">If it doesn't open: paste the line into Terminal first, and leave Terminal open.</p>
   </div>
+  <main id="mushaf"></main>
+</div>
 
-  <div class="card">
-    <div id="sel">
-      <label>Listen by<select id="unit">
-        <option value="page">Safha (page)</option><option value="ruba">Ruba (¼ para)</option><option value="nisf">Nisf (½ para)</option>
-        <option value="juz">Para (juz)</option><option value="ayah">One ayah</option><option value="range">Ayah to ayah</option>
-      </select></label>
-      <label data-u="page">Safha<input class="n" id="page" type="number" inputmode="numeric" min="1" max="604" value="1"></label>
-      <label data-u="ruba nisf juz">Para<input class="n" id="para" type="number" inputmode="numeric" min="1" max="30" value="1"></label>
-      <label data-u="ruba">Ruba<select id="ruba"><option value="1">1st</option><option value="2">2nd</option><option value="3">3rd</option><option value="4">4th</option></select></label>
-      <label data-u="nisf">Nisf<select id="nisf"><option value="1">1st half</option><option value="2">2nd half</option></select></label>
-      <label data-u="ayah range">Surah<select class="surah" id="surah"></select></label>
-      <label data-u="ayah">Ayah<input class="n" id="ayah" type="number" inputmode="numeric" min="1" value="1"></label>
-      <label data-u="range">From ayah<input class="n" id="from" type="number" inputmode="numeric" min="1" value="1"></label>
-      <label data-u="range">To ayah<input class="n" id="to" type="number" inputmode="numeric" min="1" value="7"></label>
-    </div>
-    <div class="unitnav"><button class="btn sm" id="prevU" aria-label="Previous part">‹ Back</button><div id="unitDesc"></div><button class="btn sm" id="nextU" aria-label="Next part">Next ›</button></div>
-    <div class="seg" id="modeSeg"><button data-m="mic" class="on">Listen to me</button><button data-m="self">Self-check</button></div>
-    <div class="togs">
-      <label>Hide text<input type="checkbox" id="hideT" checked></label>
-      <label>Mushaf lines<input type="checkbox" id="linesOn" checked></label>
-      <label>Say the right word<input type="checkbox" id="voiceOn" checked></label>
-      <label class="appOnly">Quran model listens<input type="checkbox" id="quranOn" checked></label>
-    </div>
-    <div class="appOnly checks">
-      <div class="lbl">Besides the words, check</div>
-      <div class="togs">
-        <label>Makharij (letters)<input type="checkbox" id="makharijOn" checked></label>
-        <label>Harakat (vowels)<input type="checkbox" id="gopOn" checked></label>
-        <label>Ahkam (tajweed)<input type="checkbox" id="ahkamOn" checked></label>
-        <label>Stop me on ahkam<input type="checkbox" id="ahkamStop" checked></label>
-      </div>
-    </div>
-    <details class="appOnly server" id="serverBox"><summary>Mac server <span id="serverState"></span></summary>
-      <div class="srv">
-        <label>Address<input id="serverUrl" placeholder="http://192.168.1.20:8765" inputmode="url" autocomplete="off"></label>
-        <label>Token<input id="serverToken" class="n" autocomplete="off"></label>
-        <button class="btn sm" id="serverTest">Test</button>
-      </div>
-      <div class="sub" style="text-align:left">Leave empty to use the phone's own model. Start the server on the Mac: see server/README.md.</div>
-    </details>
-    <div class="note" id="note"></div>
+<dialog id="goDlg"><div class="dlg">
+  <div class="dh"><h2>What to recite</h2><button class="btn sm ic x" data-close aria-label="Close">✕</button></div>
+  <div id="sel">
+    <label>Listen by<select id="unit">
+      <option value="page">Safha (page)</option><option value="ruba">Ruba (¼ para)</option><option value="nisf">Nisf (½ para)</option>
+      <option value="juz">Para (juz)</option><option value="ayah">One ayah</option><option value="range">Ayah to ayah</option>
+    </select></label>
+    <label data-u="page">Safha<input class="n" id="page" type="number" inputmode="numeric" min="1" max="604" value="1"></label>
+    <label data-u="ruba nisf juz">Para<input class="n" id="para" type="number" inputmode="numeric" min="1" max="30" value="1"></label>
+    <label data-u="ruba">Ruba<select id="ruba"><option value="1">1st</option><option value="2">2nd</option><option value="3">3rd</option><option value="4">4th</option></select></label>
+    <label data-u="nisf">Nisf<select id="nisf"><option value="1">1st half</option><option value="2">2nd half</option></select></label>
+    <label data-u="ayah range">Surah<select class="surah" id="surah"></select></label>
+    <label data-u="ayah">Ayah<input class="n" id="ayah" type="number" inputmode="numeric" min="1" value="1"></label>
+    <label data-u="range">From ayah<input class="n" id="from" type="number" inputmode="numeric" min="1" value="1"></label>
+    <label data-u="range">To ayah<input class="n" id="to" type="number" inputmode="numeric" min="1" value="7"></label>
   </div>
+  <div class="seg" id="modeSeg"><button data-m="mic" class="on">Listen to me</button><button data-m="self">Self-check</button></div>
+  <div class="acts"><button class="btn main" data-close>Show it</button></div>
+</div></dialog>
 
-  <div class="card" id="mushaf"></div>
+<dialog id="setDlg"><div class="dlg">
+  <div class="dh"><h2>Settings</h2><button class="btn sm ic x" data-close aria-label="Close">✕</button></div>
+  <div class="togs">
+    <label>Mask the ayat<input type="checkbox" id="hideT" checked></label>
+    <label>Mushaf lines<input type="checkbox" id="linesOn" checked></label>
+    <label>Tajweed colours<input type="checkbox" id="colourOn" checked></label>
+    <label>Say the right word<input type="checkbox" id="voiceOn" checked></label>
+    <label class="appOnly">Quran model listens<input type="checkbox" id="quranOn" checked></label>
+    <label class="appOnly">Turn the page by itself<input type="checkbox" id="autoPage" checked></label>
+    <label class="appOnly">Mutashabihat<input type="checkbox" id="mutaOn" checked></label>
+  </div>
+  <div class="appOnly checks">
+    <div class="lbl">Besides the words, check</div>
+    <div class="togs">
+      <label>Makharij (letters)<input type="checkbox" id="makharijOn" checked></label>
+      <label>Harakat (vowels)<input type="checkbox" id="gopOn" checked></label>
+      <label>Ahkam (tajweed)<input type="checkbox" id="ahkamOn" checked></label>
+      <label>Stop me on ahkam<input type="checkbox" id="ahkamStop" checked></label>
+    </div>
+  </div>
+  <div class="lehja" id="lehja" hidden><span id="lehjaTxt"></span><button class="btn sm" id="lehjaClear">Forget</button></div>
+  <details class="appOnly server" id="serverBox"><summary>Mac server <span id="serverState"></span></summary>
+    <div class="srv">
+      <label>Address<input id="serverUrl" placeholder="http://192.168.1.20:8765" inputmode="url" autocomplete="off"></label>
+      <label>Token<input id="serverToken" class="n" autocomplete="off"></label>
+      <button class="btn sm" id="serverTest">Test</button>
+    </div>
+    <div class="sub" style="text-align:left">Leave empty to use the phone's own model. Start the server on the Mac: see server/README.md.</div>
+  </details>
+  <div class="lbl">Colours</div>
   <div class="legend">
     <span><b style="background:var(--green)"></b>Correct</span>
     <span><b style="background:#9fd3b5"></b>Being heard</span>
@@ -244,20 +304,30 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
     <span><b style="background:#e0a34a;box-shadow:inset 0 -3px 0 var(--red)"></b>Corrected</span>
     <span class="appOnly"><b style="background:var(--teal2);box-shadow:inset 0 -3px 0 var(--teal)"></b>Ahkam to mind</span>
   </div>
+  <div class="legend tj">
+    <span><b style="background:#4050e0"></b>Thick (mufakham): ر, Allah, ق ص ض ط ظ غ خ</span>
+    <span><b style="background:#1a1a1a"></b>Thin (muraqqaq) ر and Allah stay black</span>
+    <span><b style="background:#0aa80a"></b>Ghunna</span>
+    <span><b style="background:#f00000"></b>Madd, long</span>
+    <span><b style="background:#ff7f00"></b>Madd at a stop</span>
+    <span><b style="background:#33a7ff"></b>Qalqala</span>
+    <span><b style="background:#aaa"></b>Not said</span>
+  </div>
   <div class="tip">Tap a word to see what was heard.</div>
-  <div class="stats" id="stats"></div>
-
   <details class="hist more" id="histBox"><summary>Past tasmi sessions</summary><ul id="hist"></ul></details>
   <details class="dbg more"><summary>What was heard (for troubleshooting)</summary>
     <button class="btn sm" id="copyLog">Copy log</button>
     <div id="log"></div>
   </details>
-</div>
+</div></dialog>
+
+<div class="note" id="note" role="status"></div>
 
 <div id="stopCard"><div class="in">
   <div id="scTitle"></div>
   <div id="scWord"></div>
   <div id="scWhy"></div>
+  <div id="scMuta" hidden></div>
   <div class="row">
     <button class="btn" id="scAgain">🔊 Say again</button>
     <button class="btn" id="scRight">I said it right</button>
@@ -269,6 +339,7 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
   <div id="prog"><i></i></div>
   <button id="hkNote"></button>
   <div class="heard" id="heard" dir="rtl"></div>
+  <div class="stats" id="stats"></div>
   <div class="in">
     <button class="btn" id="hintBtn">Hint</button>
     <button class="btn main" id="mainBtn"><span class="lvl" id="lvl"></span><span id="mainTxt">Start tasmi</span></button>
@@ -293,10 +364,10 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
   </div>
 </div></dialog>
 
-<script src="native.js?v=43"></script>
-<script src="mac.js?v=43"></script>
-<script src="recite.js?v=43"></script>
-<script>window.TASMI_V = "43";</script>
-<script src="app.js?v=43"></script>
+<script src="native.js?v=44"></script>
+<script src="mac.js?v=44"></script>
+<script src="recite.js?v=44"></script>
+<script>window.TASMI_V = "44";</script>
+<script src="app.js?v=44"></script>
 </body>
 </html>

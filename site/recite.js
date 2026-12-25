@@ -323,11 +323,30 @@
    *  feed(pos, words, cutStart) → {pos: new pos, stop: {wi, kind} | null, frontier}; with opts.hukm (sounds mode with
    *  lp) also hukm: the ahkam settled by this window */
   function tracker(T, n, opts) {
-    let good = {}, bad = {}, passedCount = 0, lastFirst = -1; const heardAs = {}, kindAs = {}, readings = {}, doubted = {}, edgeVoted = {}, badAt = {}; let ev = null;
+    let good = {}, bad = {}, passedCount = 0, lastFirst = -1; const heardAs = {}, kindAs = {}, subsOf = {}, readings = {}, doubted = {}, edgeVoted = {}, badAt = {}; let ev = null;
     // ahkam (opts.hukm): what each window measured, by place; the reciter's beat; the places already judged
     let H0 = null, beats = []; const holds = new Map(), judged = new Map();
     /** the ahkam this window settles: [{wi, kind, ok, sec, his, said}] — a place is judged once, when 3 windows have
      *  measured it (or the windows have moved on after 2) and at least two thirds agree. id: the place */
+    /** the ل of Allah, thick or thin (server/heavy.py: [[frame, how likely thick]…] of a window) against what the word
+     *  asks for (opts.heavy(wi): 'A' thick, 'a' thin). Three windows, and only when they are sure: marked under 0.1 /
+     *  over 0.9 the wrong way (36 qaris, each judged by weights that never heard him: 0 of 220 places) */
+    const thick = new Map();
+    function allah(hv, res, U, t) {
+      const out = [];
+      for (const [f, p] of hv) for (const s of res.spans || []) {
+        if (f < s.t0 - 1 || f >= s.t1) continue;
+        const u = U[s.u], w = []; for (let k = 0; k < u.n; k++) { const c = opts.heavy(u.wi + k); if (c) w.push([u.wi + k, c]); }
+        if (w.length !== 1 || w[0][0] < H0) continue;
+        const [wi, c] = w[0], l = thick.get(wi) || { p: [], t: -9, ok: null };
+        if (t - l.t > 6) { l.p = []; if (!l.ok) l.ok = null; }   // (he went back over it)
+        l.t = t; thick.set(wi, l); if (l.ok != null) continue;
+        l.p.push(p); if (l.p.length < 3) continue;
+        const m = l.p.slice(-4).sort((a, b) => a - b)[l.p.slice(-4).length >> 1], right = c === 'A' ? m : 1 - m;
+        if (right < 0.1 || right > 0.5) { l.ok = right > 0.5; out.push({ id: wi + ':al', wi, kind: c === 'A' ? 'alT' : 'alt', ok: l.ok, said: '', sec: null, his: null }); }
+      }
+      return out;
+    }
     function ahkam(res, t) {
       const out = [], seen = new Set();
       for (const d of res.beat || []) beats.push([t, d]);
@@ -382,15 +401,18 @@
       },
       /** t: when the window was heard (seconds; optional). With windows every 0.3 s, neighbours hear almost the same
        *  audio — so a wrong/missing vote, and "moved past", count again for a word only 0.9 s after the last one */
-      feed(pos, H, cutStart, t, lp) {
+      feed(pos, H, cutStart, t, lp, hv) {
         // lp: the window's log-probabilities (sounds mode) — then its sounds are read from them, and scored (GOP)
-        const G = opts && opts.ph && lp ? phLp(lp) : null;
-        if (G) H = G.ph;
+        const loose = !!(opts && opts.ph && !opts.makharij), U = opts && opts.ph && (loose ? phLoose(opts.ph) : opts.ph);
+        const G = U && lp ? phLp(lp, loose) : null;
+        const asHeard = G ? G.raw : H;
+        if (G) H = G.ph; else if (loose) H = phFold(H);
         if (!(opts && opts.ph)) t = null;   // (the words model's windows are ≥ 1 s apart: no 0.9 s rule)
-        const res = opts && opts.ph ? trackPh(opts.ph, pos, phWithoutPreamble(H, opts.ph, pos), cutStart, G ? { ...opts, lp: G } : opts) : track(T, pos, H, cutStart, opts);
+        const res = opts && opts.ph ? trackPh(U, pos, phWithoutPreamble(H, U, pos, loose), cutStart, { ...opts, lp: G, asHeard: loose ? asHeard : null, spans: !!hv }) : track(T, pos, H, cutStart, opts);
         if (H0 == null) H0 = pos;
         if (!res) return { pos, stop: null, frontier: pos - 1, quality: 0 };
         const hukm = opts && opts.hukm && G && t != null ? ahkam(res, t) : [];
+        if (hv && hv.length && opts.hukm && opts.heavy && t != null) hukm.push(...allah(hv, res, U, t));
         const quality = res.heardN ? res.hits / res.heardN : 0;   // how much of what it heard is in the passage here
         const contiguous = res.firstWi <= pos + 6;
         const okAfter = wi => Object.entries(res.status).some(([x, s2]) => +x > wi && s2 === 'ok');
@@ -408,10 +430,10 @@
             // clear evidence — 3+ right words heard after it in this window — counts twice: stop now, not a window later
             const after = Object.entries(res.status).filter(([x, s2]) => +x > wi && s2 === 'ok').length;
             // (the per-frame scores leave no doubt — a mishearing scores near the expected sounds — : counts at once)
-            const fresh = t == null || badAt[wi] == null || t - badAt[wi] >= 0.9 || !!(res.sure && res.sure[wi]);
+            const fresh = t == null || badAt[wi] == null || t - badAt[wi] >= PACE.vote - 1e-6 || !!(res.sure && res.sure[wi]);
             const v = after >= 3 || (res.sure && res.sure[wi] === 2) ? 2 : 1;
             if (fresh) { bad[wi] = (bad[wi] || 0) + v; badAt[wi] = t; } else bad[wi] = Math.max(bad[wi] || 0, v);
-            kindAs[wi] = st;
+            kindAs[wi] = st; if (res.subs) subsOf[wi] = res.subs[wi];
             if (res.heard[wi]) { heardAs[wi] = res.heard[wi]; if (fresh) (readings[wi] = readings[wi] || []).push(res.heard[wi]); }
           }
         }
@@ -438,17 +460,17 @@
           // (the passage's end heard, and not this word just before it: nothing more is coming)
           const over = res.ended && dist > 0 && dist <= 3 && res.hits >= 6;
           if (over && !ev) ev = { t0: t, many: null, at: res.firstWi, last: t }; else if (over) ev.last = t;
-          past = (over && since(ev.t0) >= 0.3) || !!ev && (resumes || few) && ((dist <= 6 && okRun >= 5) || since(ev.many) >= (dist <= 6 ? 0.9 : 1.5) || (dist <= 3 && since(ev.t0) >= 1.8));
+          past = (over && since(ev.t0) >= 0.3) || !!ev && (resumes || few) && ((dist <= 6 && okRun >= 5) || since(ev.many) >= (dist <= 6 ? PACE.many : PACE.big) || (dist <= 3 && since(ev.t0) >= PACE.few));
         }
         while (pos < n) {
           const g = good[pos] || 0, b = bad[pos] || 0, passed = past && pos < res.firstWi;
           // a tie goes to the reciter once a window heard it right (one window may have mis-split the word)
           if (g > b || (g >= 1 && g >= b)) { pos++; continue; }
           if (passed && b === 0 && edgeVoted[pos]) { pos++; continue; }   // heard right up to a window's end, then moved past
-          if (b >= 2 || (passed && b >= 1) || (passed && g === 0 && b === 0)) return { pos, stop: { wi: pos, kind: b ? (kindAs[pos] === 'mk' ? 'mk' : heardAs[pos] ? 'wr' : 'ms') : 'ms', heard: heardAs[pos] || '' }, frontier: res.frontier, quality, hukm };
+          if (b >= 2 || (passed && b >= 1) || (passed && g === 0 && b === 0)) return { pos, stop: { wi: pos, kind: b ? (kindAs[pos] === 'mk' ? 'mk' : heardAs[pos] ? 'wr' : 'ms') : 'ms', heard: heardAs[pos] || '', subs: b ? subsOf[pos] : null }, frontier: res.frontier, quality, status: res.status, edge: res.edge, line: res.line, hukm };
           break;
         }
-        return { pos, stop: null, frontier: res.frontier, quality, status: res.status, hukm };
+        return { pos, stop: null, frontier: res.frontier, quality, status: res.status, edge: res.edge, line: res.line, hukm };
       },
     };
   }
@@ -497,6 +519,20 @@
   // letters that sound alike (makharij slips): a word heard only with these swapped is a makharij slip
   const PH_PAIRS = ['صس', 'ضد', 'ضظ', 'ظذ', 'ظز', 'ذز', 'طت', 'ثس', 'حه', 'عء', 'قك', 'غخ'];
   const phPair = (a, b) => PH_PAIRS.some(p => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
+  // "Makharij" switched off (Hamza: "similar listening words … should be the same in the non-makharij feature"): letters
+  // that sound alike are one letter, in the passage and in what was heard. ض and ظ are heard as د or as ز by many
+  // reciters: in the passage they may be either (د and ز themselves stay different).
+  const PH_FOLD = { 'ص': 'س', 'ث': 'س', 'ط': 'ت', 'ح': 'ه', 'ع': 'ء', 'ٲ': 'ء', 'ق': 'ك', 'غ': 'خ', 'ذ': 'ز', 'ظ': 'ز', 'ض': 'د' };
+  const phFold = s => String(s || '').replace(/[صثطحعٲقغذظض]/g, c => PH_FOLD[c]);
+  const LOOSE = new WeakMap();
+  /** the passage's units with sound-alike letters made one (same lengths: starts and hukm places stay) */
+  function phLoose(U) {
+    if (LOOSE.has(U)) return LOOSE.get(U);
+    const both = fs => { const o = new Set(fs.map(phFold)); for (const f of fs) if (/[ضظ]/.test(f)) for (const v of 'دز') o.add(phFold(f.replace(/[ضظ]/g, v))); return [...o]; };
+    const V = U.map(u => ({ ...u, forms: both(u.forms), ...(u.stop ? { stop: phFold(u.stop) } : {}),
+      ...(u.tails ? { tails: Object.fromEntries(Object.entries(u.tails).map(([k, f]) => [k, both(f)])) } : {}) }));
+    LOOSE.set(U, V); return V;
+  }
   /** units of the passage for the phoneme model: [{wi, n, forms}] — wi the unit's first word (passage index), n its
    *  words, forms its sounds (inside the ayah; on its own; and mixed: a stop before or after it) */
   function phUnits(S, passage, phon) {
@@ -645,10 +681,10 @@
     'صَدَقَللَااهُلعَظِۦۦم'].map(phNorm));
   /** the heard sounds without a preamble: whole ones anywhere (a few sounds may differ), and the part of one cut off at
    *  the window's start or end — unless the passage here contains it (al-Fatiha 1:1, an-Naml 27:30) */
-  function phWithoutPreamble(h, U, pos) {
+  function phWithoutPreamble(h, U, pos, loose) {
     h = phNorm(h);
     const near = U.filter(u => u.wi + u.n > pos - 15 && u.wi <= pos + 25).map(u => u.forms[0]).join('');
-    for (const p of phPre()) {
+    for (const p of loose ? phPre().map(phFold) : phPre()) {
       // (10: also بِسۡمِ ٱللَّهِ مَجۡر۪ىٰهَا 11:41; its end: فَٱسۡتَعِذۡ بِٱللَّهِ مِنَ ٱلشَّيۡطَٰنِ ٱلرَّجِيمِ 16:98, ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ 41:2)
       if (near.includes(p.slice(0, 10)) || near.includes(p.slice(-10))) continue;
       const L = p.length, tol = Math.floor(L * 0.15);
@@ -737,7 +773,7 @@
   const PH_RE = new Set('اۥۦن');                          // (Viterbi: may come again after a blank — a held ghunna too)
   /** decodes lp → { T, cls(t, c) log-prob of class c (a phNorm letter, or '' for blank), ph: greedy string, at / to:
    *  first frame of each greedy letter, and the frame after its last } */
-  function phLp(b64) {
+  function phLp(b64, loose) {
     if (!b64) return null;
     let bytes;
     if (typeof Buffer !== 'undefined') bytes = Uint8Array.from(Buffer.from(b64, 'base64'));
@@ -746,17 +782,24 @@
     const lse = (a, b) => a > b ? a + Math.log1p(Math.exp(b - a)) : b + Math.log1p(Math.exp(a - b));
     const L = new Float32Array(T * V);
     for (let i = 0; i < T * V; i++) L[i] = -bytes[i] / 16;
+    // (makharij off: a sound-alike letter's probability counts for its one letter; what was really written is kept in raw)
+    const top = loose ? new Uint8Array(T) : null;
+    if (loose) for (let t = 0; t < T; t++) {
+      const o = t * V; let b0 = 0; for (let k = 1; k < V; k++) if (L[o + k] > L[o + b0]) b0 = k;
+      top[t] = b0;
+      for (const [a, b] of Object.entries(PH_FOLD)) { const x = o + PH_ID.get(a), y = o + PH_ID.get(b); L[y] = lse(L[y], L[x]); L[x] = -99; }
+    }
     const blank = new Float32Array(T), ham = new Float32Array(T), mim = new Float32Array(T), nun = new Float32Array(T);
-    let ph = '', prev = 0; const at = [], to = [];
+    let ph = '', raw = '', prev = 0; const at = [], to = [];
     for (let t = 0; t < T; t++) {
       const o = t * V; let b = -Infinity; for (const k of PH_BLANKISH) b = lse(b, L[o + k]);
       blank[t] = b; ham[t] = lse(L[o + 1], L[o + 37]); mim[t] = lse(L[o + 24], L[o + 40]); nun[t] = lse(L[o + 25], L[o + 39]);
       let best = 0; for (let k = 1; k < V; k++) if (L[o + k] > L[o + best]) best = k;
-      if (best && best !== prev) { ph += PH_VOC[best]; at.push(t); to.push(t + 1); } else if (best) to[to.length - 1] = t + 1;
+      if (best && best !== prev) { ph += PH_VOC[best]; raw += loose && phFold(PH_VOC[top[t]]) === PH_VOC[best] ? PH_VOC[top[t]] : PH_VOC[best]; at.push(t); to.push(t + 1); } else if (best) to[to.length - 1] = t + 1;
       prev = best;
     }
     const cls = (t, c) => c === '' ? blank[t] : c === 'ء' ? ham[t] : c === 'م' ? mim[t] : c === 'ن' ? nun[t] : L[t * V + PH_ID.get(c)];
-    return { T, cls, ph, at, to };
+    return { T, cls, ph, raw, at, to };
   }
   /** phNorm with, for each letter of the result, the index of the raw letter it came from */
   function phNormIdx(raw) {
@@ -807,6 +850,9 @@
   // scores `said` ≤ −5.7.)
   const UNSURE = {};
   // certain: only a different word scores this far from the expected one (mishearings ≤ ~10) — one window stops
+  // how long the windows must agree (s): PACE.vote — a wrong vote counts again; many / big / few — he is past a word that
+  // wasn't heard (3+ right words after it / an ayah or more further on / only 2 right words after it)
+  const PACE = { vote: 0.6, many: 0.6, big: 1.2, few: 1 };
   const GOP = { vowel: 2.5, said: -4, doubt: 5, sure: 8, certain: 25 };
   /** the frames of h[i..e) (h = phNormIdx(G.ph).s): from just after the letter before it to the letter after it */
   function phFrames(G, map, i, e) {
@@ -897,6 +943,17 @@
     return out;
   }
 
+  /** one or two sounds said as others (the same number of sounds): [{any: the sound wherever it comes (a vowel: after this
+   *  letter), here: in this word}] — what can be a reciter's lehja; null = another word, or sounds missing */
+  function phSubs(form, span, word) {
+    if (form.length !== span.length) return null;
+    const out = [];
+    for (let k = 0; k < form.length; k++) if (form[k] !== span[k]) {
+      const v = PH_VOWEL.includes(form[k]) && PH_VOWEL.includes(span[k]), any = (v ? form[k - 1] || '' : '') + form[k] + '>' + span[k];
+      out.push({ any, here: word + ' ' + any });
+    }
+    return out.length <= 2 ? out : null;
+  }
   /** the phoneme-model counterpart of track(): aligns the window's sounds to the passage's units around pos, reading
    *  from its end (the window's start is free: earlier words, or a repeat), and gives each unit's words a status */
   function trackPh(U, pos, heard, cutStart, opts) {
@@ -905,6 +962,9 @@
     const spans = opts && opts.spans ? [] : null;
     const G = opts && opts.lp, map = G ? phNormIdx(G.ph) : null, gop = !!(map && map.s === h), log = opts && opts.gopLog;
     if (!N || !U.length) return null;
+    // (what he said, with its own letters — makharij off compares them folded)
+    const own = opts && opts.asHeard ? (map ? map.idx.map(k => opts.asHeard[k]).join('').replace(/ں/g, 'ن').replace(/۾/g, 'م') : phNorm(opts.asHeard)) : null;
+    const show = (i, e) => own && own.length === N && phFold(own) === h ? own.slice(i, e) : h.slice(i, e);
     let u0 = U.findIndex(u => u.wi + u.n > pos - 20); if (u0 < 0) return null;
     let u1 = U.findIndex(u => u.wi > pos + 40); if (u1 < 0) u1 = U.length;
     const K = u1 - u0;
@@ -984,7 +1044,7 @@
       }
     }
     if (best <= 0) return null;
-    const status = {}, heardAs = {}, edge = [], sure = {}, hold = []; let firstWi = Infinity, lastWi = -1, hits = 0;
+    const status = {}, heardAs = {}, edge = [], sure = {}, subsAt = {}, hold = []; let firstWi = Infinity, lastWi = -1, hits = 0;
     let ended = false;                                     // the passage's last unit heard to its end
     let lastWrong = false;                                 // … and wrong (judged only once he has stopped)
     const markW = (w, st, text) => {
@@ -1036,7 +1096,7 @@
       if (n > 0) for (let q = 0; q < x0; q++) markW(u.wi + q, 'ms');
       const markU = (st, text) => { for (let w = u.wi + x0; w < u.wi + u.n; w++) markW(w, st, text); };
       for (const f of formsAt(u, x0)) { const dd = phDiff(f, span); const c = dd.subs.length + dd.other; if (c < bd) { bd = c; bestF = f; } }
-      if (spans && !x0) spans.push({ u: u0 + j, i, e, bd });   // (opts.spans: where each unit is in the heard sounds)
+      if (spans && !x0) { const [t0, t1] = gop ? phFrames(G, map, i, e) : [0, 0]; spans.push({ u: u0 + j, i, e, bd, t0, t1 }); }   // (opts.spans: where each unit is in the heard sounds)
       const startEdge = cutStart && n === 0 && i < 3;      // the window may have cut its start
       if (gop && opts.hukm && !x0 && bd <= 2) hold.push(...phHukm(G, map, u, span, i, cutStart));
       if (bd === 0) {
@@ -1054,6 +1114,13 @@
           edge.push(lastW);
         return;
       }
+      // his own lehja (learned from "I said it right"): only sounds he has said are his → right
+      const subs = phSubs(bestF, span, u.forms[0]);
+      if (subs && subs.length && opts.lehja && subs.every(x => opts.lehja.has(x.any) || opts.lehja.has(x.here))) {
+        if (u0 + j === U.length - 1) ended = true;
+        markU('ok'); hits += span.length; return;
+      }
+      if (subs && subs.length) for (let w = u.wi + x0; w < u.wi + u.n; w++) subsAt[w] = subs;
       if (startEdge && (u.n === 1 || !phWords(u, bestF, x0))) return;
       if (u0 + j === U.length - 1 && e === N) { if (!quiet) return; lastWrong = true; }
       if (gop) {
@@ -1064,26 +1131,98 @@
         if (log) log({ wi: u.wi, kind: 'bad', d: lh - le, span, f: bestF });
         // (not sure: counted right — no vote at all left the word stuck until a later window called it skipped)
         if (lh - le < GOP.doubt && !startEdge) { markU('ok'); hits += span.length; return; }
-        if (lh - le >= GOP.sure) for (let w = u.wi + x0; w < u.wi + u.n; w++) sure[w] = lh - le >= GOP.certain ? 2 : 1;
+        if (lh - le >= GOP.sure) for (let w = u.wi + x0; w < u.wi + u.n; w++) { sure[w] = lh - le >= GOP.certain ? 2 : 1; }
       }
       const dd = phDiff(bestF, span);
       const slip = mk && dd.other === 0 && dd.subs.length && dd.subs.every(([a, b]) => phPair(a, b));
       // in a joined unit: only the words the mistake is in — the others were said right
       const ws = u.n > 1 ? phWords(u, bestF, x0) : null;
-      if (!ws) { markU(slip ? 'mk' : 'wr', heard ? span : ''); return; }
+      if (!ws) { markU(slip ? 'mk' : 'wr', heard ? show(i, e) : ''); return; }
       const m = phMap(bestF, span);
       let cut = startEdge;                                  // (up to the first word heard whole: the window cut it)
       for (const [w, b, x] of ws) {
         let c = 0; for (let k = b; k < x; k++) c += m.bad[k];
-        if (!c) { cut = false; markW(w, 'ok'); delete sure[w]; hits += x - b; } else if (cut) delete sure[w]; else markW(w, slip ? 'mk' : 'wr', span.slice(m.at[b], m.at[x]));
+        if (!c) { cut = false; markW(w, 'ok'); delete sure[w]; hits += x - b; } else if (cut) delete sure[w]; else markW(w, slip ? 'mk' : 'wr', show(i + m.at[b], i + m.at[x]));
       }
     });
     // the edge unit after the chain (if any) was marked above; statuses before pos are not judged
     const hukm = hold.filter(x => !status[x.wi] || status[x.wi] === 'ok');   // (a wrong or skipped word is a mistake, not a hukm)
+    const line = Object.keys(status).map(Number).sort((a, b) => a - b).map(w => [w, status[w], heardAs[w] || '']);   // (what this window heard, word by word)
     for (const k of Object.keys(status)) if (+k < pos) delete status[k];
-    return { hukm, beat: gop && opts.hukm ? phBeat(G, map) : null, spans, status, heard: heardAs, edge, sure, ended, lastWrong, frontier: lastWi, firstWi: firstWi === Infinity ? pos : firstWi, overlap: firstWi < pos || pos === 0, hits, heardN: N };
+    return { hukm, beat: gop && opts.hukm ? phBeat(G, map) : null, spans, status, heard: heardAs, subs: subsAt, edge, sure, line, ended, lastWrong, frontier: lastWi, firstWi: firstWi === Infinity ? pos : firstWi, overlap: firstWi < pos || pos === 0, hits, heardN: N };
   }
 
-  const API = { HUSAIN, hukmOf, phLp, phNormIdx, phViterbi, phNorm, phUnits, phWords, trackPh, phWithoutPreamble, consistent, unloop, norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
+  // ---------- where in the Quran is he? (auto page, mutashabihat) ----------
+  /** quran: site/find.json (per surah, per ayah: the sounds of its words, separated by spaces). Letters that sound alike
+   *  are one here: it is about which words, not how they are said. */
+  function finder(quran) {
+    const words = [], at = [], first = [];                  // every word [sn, an, k]; where its sounds start; first word of each surah's ayat
+    let text = '';
+    quran.forEach((su, s) => su.forEach((a, x) => { (first[s] = first[s] || []).push(words.length); a.split(' ').forEach((w, k) => { words.push([s + 1, x + 1, k]); at.push(text.length); text += phFold(w); }); }));
+    at.push(text.length);
+    const wordAt = p => { let lo = 0, hi = words.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (at[m] <= p) lo = m; else hi = m - 1; } return lo; };
+    const idx = (sn, an, k) => first[sn - 1][an - 1] + (k || 0);
+    /** h somewhere inside text[a..b): {err, from, to} — the whole of h, the least edits */
+    function inside(h, a, b) {
+      const M = b - a; let prev = new Int32Array(M + 1), ps = new Int32Array(M + 1).map((_, e) => e), cur = new Int32Array(M + 1), cs = new Int32Array(M + 1);
+      for (let i = 1; i <= h.length; i++) {
+        cur[0] = i; cs[0] = 0;
+        for (let e = 1; e <= M; e++) {
+          let v = prev[e - 1] + (h[i - 1] === text[a + e - 1] ? 0 : 1), f = ps[e - 1];
+          if (prev[e] + 1 < v) { v = prev[e] + 1; f = ps[e]; }
+          if (cur[e - 1] + 1 < v) { v = cur[e - 1] + 1; f = cs[e - 1]; }
+          cur[e] = v; cs[e] = f;
+        }
+        [prev, cur] = [cur, prev]; [ps, cs] = [cs, ps];
+      }
+      let e = 0; for (let x = 1; x <= M; x++) if (prev[x] < prev[e]) e = x;
+      return { err: prev[e], from: a + ps[e], to: a + e };
+    }
+    /** the places these sounds come from, best first: [{err (share of the sounds), from, to (word numbers)}] */
+    function locate(h, max) {
+      h = phFold(phNorm(h)); const N = h.length; if (N < 10) return [];
+      const Gm = 7, votes = new Map();
+      for (let i = 0; i + Gm <= N; i += 2) {
+        const g = h.slice(i, i + Gm); let n = 0;
+        for (let p = text.indexOf(g); p >= 0 && n < 400; p = text.indexOf(g, p + 1), n++) { const d = Math.round((p - i) / 5); votes.set(d, (votes.get(d) || 0) + 1); }
+      }
+      const sum = [...votes].map(([d, v]) => [d, v + (votes.get(d + 1) || 0) + (votes.get(d - 1) || 0)]).sort((x, y) => y[1] - x[1]).slice(0, 40);
+      const out = [];
+      for (const [d] of sum) {
+        const p = d * 5; if (out.some(o => Math.abs(o.p - p) < 25)) continue;
+        const r = inside(h, Math.max(0, p - 14), Math.min(text.length, p + N + 14));
+        if (r.err / N <= (max || 0.2)) out.push({ p, err: r.err / N, from: wordAt(r.from), to: wordAt(Math.max(r.from, r.to - 1)), a: r.from, b: r.to });
+        if (out.length >= 12) break;
+      }
+      return out.sort((x, y) => x.err - y.err);
+    }
+    const sounds = (w0, w1) => text.slice(at[Math.max(0, w0)], at[Math.min(words.length, w1)]);
+    /** he should say word w and said `heard` instead: the ayat where the same words before it are followed by what he
+     *  said. [{w: that word there, same: how many sounds before it are the same}], the most alike first */
+    function similar(w, heard) {
+      heard = phFold(phNorm(heard)); const right = sounds(w, w + 1); if (heard.length < 3 || heard === right) return [];
+      // (his word may have been written with the next one's or the last one's sounds: a word there equal to it but for 1 in 6)
+      const near = (x, y) => lev(x, y) <= Math.floor(Math.max(x.length, y.length) / 6);
+      const end = at[w], tail = text.slice(Math.max(0, end - 8), end); if (tail.length < 8) return [];
+      const out = [], [sn, an] = words[w];
+      // the word before in both: its ending may differ by a joined letter, so the sounds 1 off are looked at too
+      const seen = new Set();
+      for (const cut of [0, 1, 2]) {
+        const g = tail.slice(0, 8 - cut).slice(-6);
+        for (let p = text.indexOf(g); p >= 0; p = text.indexOf(g, p + 1)) {
+          const v = wordAt(p + g.length + cut), x = Math.abs(at[v] - (p + g.length + cut)) <= 1 ? v : v + 1;
+          if (x >= words.length || x === w || seen.has(x) || Math.abs(at[x] - (p + g.length + cut)) > 2) continue; seen.add(x);
+          const there = sounds(x, x + 1);
+          if (there === right || !near(heard, there) || lev(heard, there) >= lev(heard, right)) continue;
+          let same = 0; while (same < 200 && text[at[x] - 1 - same] === text[end - 1 - same]) same++;
+          if (same < 8) same = 8;
+          out.push({ w: x, same, sn: words[x][0], an: words[x][1], k: words[x][2], far: (words[x][0] === sn ? 0 : 1000) + Math.abs(words[x][1] - an) });
+        }
+      }
+      return out.sort((a, b) => b.same - a.same || a.far - b.far);
+    }
+    return { locate, similar, words, idx, sounds, inside, at, get text() { return text; } };
+  }
+  const API = { PACE, GOP, finder, phLoose, phFold, HUSAIN, hukmOf, phLp, phNormIdx, phViterbi, phNorm, phUnits, phWords, trackPh, phWithoutPreamble, consistent, unloop, norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Recite = API;
 })(typeof self !== 'undefined' ? self : this);

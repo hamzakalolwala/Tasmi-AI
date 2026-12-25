@@ -50,6 +50,7 @@ async function open(set) {
   const errs = []; page.on('pageerror', e => errs.push(String(e))); page.errs = errs;
   await page.addInitScript(() => { try { if (!sessionStorage.__cleared) { localStorage.clear(); sessionStorage.__cleared = 1; } } catch (e) {} });
   await page.addInitScript(FAKE_SR);
+  await page.route('**/verses.quran.foundation/**', r => r.abort());   // (the mushaf's letters come from the net: its own test below)
   await page.goto(base + '/site/index.html?test=1');
   await page.waitForFunction(() => window.__app && window.__app.passage.length > 0);
   if (set) await choose(page, set);
@@ -66,7 +67,7 @@ async function choose(page, set) {
     await new Promise(r => setTimeout(r, 400));
   }, set);
   return page.evaluate(() => ({ desc: document.getElementById('unitDesc').textContent, first: [__app.S[0].sn, __app.S[0].an],
-    last: [__app.S.at(-1).sn, __app.S.at(-1).an], headers: [...document.querySelectorAll('#mushaf .sh')].map(h => h.textContent) }));
+    last: [__app.S.at(-1).sn, __app.S.at(-1).an], headers: [...document.querySelectorAll('#mushaf .sh:not(.bs)')].map(h => h.textContent) }));
 }
 const startTasmi = page => page.click('#mainBtn');
 const state = page => page.evaluate(() => ({ pos: __app.pos, st: __app.W.map(w => w.st), spoken: [...__spoken], stop: __app.stop && __app.stop.i,
@@ -231,7 +232,7 @@ test("mushaf lines: safha 562 is laid out in the printed page's lines; switching
   let r = await look();
   assert.deepStrictEqual(r.lines, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);   // (1–2: the surah's name and basmala)
   assert.strictEqual(r.words, r.all); assert.strictEqual(r.over, 0); assert.ok(r.page);
-  await p.click('#linesOn');
+  await p.evaluate(() => linesOn.click());
   r = await look();
   assert.strictEqual(r.lines.length, 0); assert.strictEqual(r.words, r.all);
   await p.close();
@@ -243,7 +244,11 @@ test('one ayah, and Next / Previous through ayat, pages and ruba', async () => {
   await p.click('#nextU'); await p.waitForTimeout(300);
   assert.deepStrictEqual(await p.evaluate(() => [__app.S[0].sn, __app.S[0].an]), [2, 256]);
   await choose(p, { unit: 'ruba', para: 1, ruba: 4 });
-  await p.click('#nextU'); await p.waitForTimeout(300);
+  // (a part of several pages: Next turns its own pages first)
+  const pages = await p.evaluate(() => document.querySelectorAll('.sheet').length); assert.ok(pages > 1);
+  await p.click('#nextU'); assert.deepStrictEqual(await p.evaluate(() => [ruba.value, [...document.querySelectorAll('.sheet')].findIndex(s => s.classList.contains('on'))]), ['4', 1]);
+  for (let i = 1; i < pages; i++) await p.click('#nextU');
+  await p.waitForTimeout(300);
   assert.deepStrictEqual(await p.evaluate(() => [para.value, ruba.value]), ['2', '1']);
   await p.click('#prevU'); await p.waitForTimeout(300);
   assert.deepStrictEqual(await p.evaluate(() => [para.value, ruba.value]), ['1', '4']);
@@ -537,6 +542,140 @@ test('ahkam: after a stop he recites on → the page is with him as soon as two 
   assert.ok(caught && caught.pos >= at + 3, 'straight to where he is: ' + JSON.stringify([at, caught]));
   assert.ok(caught.t <= heardAt + 1, `heard two words at ${heardAt.toFixed(1)} s, followed at ${caught.t.toFixed(1)} s`);
   await p.close();
+});
+
+test('the whole part fits on the screen: safha, ayah, ruba (a page at a time) — nothing scrolls, both edges of the page straight', async () => {
+  const p = await open();
+  for (const [w, h] of [[1440, 780], [1280, 620], [820, 1100], [390, 780], [360, 600]]) for (const set of [{ unit: 'page', page: 4 }, { unit: 'page', page: 604 }, { unit: 'page', page: 1 }, { unit: 'ruba', para: 1, ruba: 2 }]) {
+    await p.setViewportSize({ width: w, height: h }); await choose(p, set); await p.waitForTimeout(150);
+    const r = await p.evaluate(() => {
+      const c = document.querySelector('.sheet.on').getBoundingClientRect(), bar = document.querySelector('.bar-b').getBoundingClientRect();
+      const L = [...document.querySelectorAll('.sheet.on .ln')].map(l => ({ c: l.className, a: l.firstElementChild.getBoundingClientRect(), z: l.lastElementChild.getBoundingClientRect(), y: l.getBoundingClientRect() }));
+      const full = L.filter(l => l.c === 'ln'), sp = k => k.length ? Math.max(...k) - Math.min(...k) : 0;
+      return { scroll: [document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollWidth - innerWidth], under: c.bottom - bar.top,
+        out: L.filter(l => l.y.bottom > c.bottom + 1 || l.y.top < c.top - 1 || l.a.right > c.right + 1 || l.z.left < c.left - 1).length, edges: [sp(full.map(l => l.a.right)), sp(full.map(l => l.z.left))] };
+    });
+    const at = `${w}×${h} ${JSON.stringify(set)} ${JSON.stringify(r)}`;
+    assert.ok(r.scroll[0] <= 0 && r.scroll[1] <= 0 && r.under <= 1 && r.out === 0, at); assert.ok(r.edges[0] <= 1.5 && r.edges[1] <= 1.5, 'edges ' + at);
+  }
+  assert.deepStrictEqual(p.errs, []); await p.close();
+});
+
+test("the printed mushaf's own letters: each word its drawing, faulty coloured ones plain; Mask switch hides and shows the ayat", async () => {
+  const p = await open(); const asked = [];
+  await p.unroute('**/verses.quran.foundation/**');
+  await p.route('**/verses.quran.foundation/**', r => { asked.push(r.request().url()); return r.fulfill({ path: require('path').join(__dirname, '../site/fonts/amiri-quran-arabic-400-normal.woff2'), headers: { 'access-control-allow-origin': '*' } }); });
+  await choose(p, { unit: 'page', page: 4 }); await p.waitForSelector('.sheet.on.qcf');
+  const r = await p.evaluate(async () => {
+    const g = (await (await fetch('glyphs.json')).json())[1][23].split('|'), at = wi(2, 24), w = [...document.querySelectorAll('.w')];
+    return { ok: g.slice(0, -1).every((c, k) => w[at + k].textContent === c.replace('~', '')), n: g.length - 1 === __app.S.at(-1).d.length, plain: w[at + g.findIndex(c => c[0] === '~')].firstChild.style.fontFamily, end: w.at(-1).nextElementSibling.textContent === g.at(-1), label: w[0].getAttribute('aria-label') };
+  });
+  assert.deepStrictEqual({ ...r, plain: /qcf-v2-4/.test(r.plain), label: r.label.length > 4 }, { ok: true, n: true, plain: true, end: true, label: true });
+  assert.ok(asked.some(u => /v4\/colrv1\/woff2\/p4\./.test(u)) && asked.some(u => /v2\/woff2\/p4\./.test(u)), asked.join());
+  const seen = () => p.evaluate(() => [getComputedStyle(document.querySelector('.w.p i')).opacity, maskBtn.getAttribute('aria-checked')]);
+  await p.waitForTimeout(250); assert.deepStrictEqual(await seen(), ['0', 'true']);
+  await p.click('#maskBtn'); await p.waitForTimeout(250); assert.deepStrictEqual(await seen(), ['1', 'false']);
+  await p.reload(); await p.waitForFunction(() => window.__app && __app.passage.length); assert.strictEqual(await p.getAttribute('#maskBtn', 'aria-checked'), 'false', 'remembered');
+  await p.close();
+});
+
+/** the sounds model's windows into the page, ms apart; stops at the first card (or not) */
+const live = (p, wins, ms, through) => p.evaluate(async ([wins, ms, through]) => {
+  for (const w of wins) { __tasmiWindow({ type: 'window', text: '', ph: w.ph, lp: w.lp, full: w.full, ms: 300, via: 'server', model: 'sounds' }); await new Promise(r => setTimeout(r, ms)); if (!through && __app.stop) break; }
+  return { pos: __app.pos, n: __app.passage.length, stop: __app.stop && __app.stop.i, first: [__app.S[0].sn, __app.S[0].an], wrong: __app.W.map((w, i) => (w.everWrong ? i : -1)).filter(i => i >= 0), ok: __app.W.map((w, i) => (w.st === 'ok' ? i : -1)).filter(i => i >= 0),
+    title: scTitle.textContent, muta: scMuta.hidden ? '' : scMuta.textContent, heard: heard.innerHTML, listening: __app.listening, desc: unitDesc.textContent };
+}, [wins, ms, through]);
+const withMac = async (p, ahkam) => {
+  await p.evaluate(a => { window.TasmiMac = { setLive() {}, pause() {}, voice: () => null, modelState: () => 'on' }; if (!a && ahkamOn.checked) ahkamOn.click(); }, ahkam);
+  await startTasmi(p); await live(p, [{ ph: '' }], 700, true);
+};
+
+test('a mistake he reads on after: only that word is marked, the right words after it are kept, his place goes on', async () => {
+  const p = await open({ unit: 'page', page: 3 }); await withMac(p);
+  // 2:6, the 6th word said as another; by the time it is stopped he is some words further
+  const at = await p.evaluate(() => wi(2, 6, 5)), wins = windowsOf(timed(2, 6, 7, { 5: () => 'ءَكرَمتَهُم' }));
+  const late = wins.filter((_, i) => i % 7 === 6);         // (checks 2 s apart: he has read on meanwhile)
+  const r = await live(p, late, 60);
+  assert.deepStrictEqual([r.stop, r.wrong], [at, [at]], JSON.stringify(r));
+  assert.ok(r.pos > at + 1, `on from the last word said right: ${r.pos}, not back to ${at}`);
+  assert.ok(Array.from({ length: r.pos - at - 1 }, (_, k) => at + 1 + k).every(i => r.ok.includes(i)), 'the right words after it are green');
+  assert.match(r.heard, /<b>/, 'the live line shows it red too');
+  await p.close();
+});
+
+test('a longer skip: one correction; if he goes on all the same, the page goes to where he is in one step', async () => {
+  const p = await open({ unit: 'range', surah: 110, from: 1, to: 3 }); await withMac(p);
+  const tl = timed(110, 1, 3), a = await live(p, windowsOf(tl).filter(w => w.t < tl[2][3][1] * 0.04), 20); assert.strictEqual(a.stop, null);
+  const wins = windowsOf(fromWord(tl, 11)).map(w => ({ ...w, full: false }));
+  const r = await live(p, wins, 200), first = r.stop; assert.ok(first != null && first <= 4, JSON.stringify(r));
+  const e = await p.evaluate(async wins => {
+    let cards = 0, was = __app.stop;
+    for (const w of wins) { __tasmiWindow({ type: 'window', text: '', ph: w.ph, lp: w.lp, full: false, ms: 300, via: 'server', model: 'sounds' }); await new Promise(r => setTimeout(r, 200)); if (__app.stop && __app.stop !== was) cards++; was = __app.stop; }
+    return { cards, pos: __app.pos, n: __app.passage.length, st: __app.W.map(w => w.st) };
+  }, wins);
+  assert.ok(e.cards === 0 && e.pos === e.n, JSON.stringify(e)); assert.ok(e.st.slice(first, 11).every(s => s === 'ms') && e.st.slice(11).every(s => s === 'ok'), JSON.stringify(e));
+  await p.close();
+});
+
+test('auto page: the end of safha 3, then he goes on with 2:17 → safha 4 by itself, the microphone still on', async () => {
+  const p = await open({ unit: 'page', page: 3 }); await withMac(p);
+  const r = await live(p, windowsOf(timed(2, 6, 19)), 45, true);
+  assert.deepStrictEqual([r.first, r.listening], [[2, 17], true], JSON.stringify({ ...r, ok: 0 }));
+  assert.match(r.desc, /Safha 4/); assert.ok(r.pos > 8 && r.wrong.length === 0, JSON.stringify([r.pos, r.wrong]));
+  await p.close();
+});
+
+test('auto page: switched off, the page stays', async () => {
+  const p = await open({ unit: 'page', page: 3 }); await p.evaluate(() => autoPage.click()); await withMac(p);
+  const r = await live(p, windowsOf(timed(2, 14, 18)), 20, true); assert.deepStrictEqual(r.first, [2, 6]); await p.close();
+});
+
+test('mutashabihat: 2:136 said with the word of 3:84 → the card shows both ayat', async () => {
+  const p = await open({ unit: 'ayah', surah: 2, ayah: 136 }); await withMac(p);
+  const r = await live(p, windowsOf(timed(2, 136, 136, { 5: raw => raw.replace('ءِلَ', 'عَلَ') })), 30); await p.waitForTimeout(300);
+  const card = await p.evaluate(() => scMuta.hidden ? '' : scMuta.textContent);
+  assert.match(card, /3:84/, JSON.stringify(r)); assert.match(card, /2:136/); await p.close();
+});
+
+test('Allah thick or thin: 112:1 is thick — said thin: marked, with the reason; said thick: right. Tapping a word tells both', async () => {
+  const tl = timed(112, 1, 2), at = tl[0].filter((x, i, a) => x[0] === 'ل' && a[i + 1] && a[i + 1][0] === 'ل' && a[i + 2][0] === 'َ').map(x => x[1]);
+  for (const [p1, ok] of [[0.03, false], [0.97, true]]) {
+    const p = await open({ unit: 'range', surah: 112, from: 1, to: 2 }); await p.evaluate(() => ahkamStop.click()); await withMac(p, true);
+    const wins = windowsOf(tl).map(w => { const f1 = Math.floor(w.t / 0.04 + 1e-6), f0 = Math.max(0, f1 - 150); return { ...w, hv: at.filter(f => f >= f0 && f + 25 < f1).map((f, i) => [f - f0, i ? 0.9 : p1]) }; });
+    const r = await p.evaluate(async wins => {
+      for (const w of wins) { __tasmiWindow({ type: 'window', text: '', ph: w.ph, lp: w.lp, hv: w.hv, full: w.full, ms: 300, via: 'server', model: 'sounds' }); await new Promise(r => setTimeout(r, 60)); }
+      return { hk: (__app.W[2].hk || []).filter(h => h.kind === 'alT').map(h => h.ok), st: __app.W[2].st, note: hkNote.textContent };
+    }, wins);
+    assert.deepStrictEqual([r.hk, r.st], [[ok], 'ok'], JSON.stringify(r)); if (!ok) assert.match(r.note, /Allah thick.*you said it thin/);
+    await p.click('.w[data-i="2"]'); assert.match(await p.textContent('#wdBody'), ok ? /✓ Allah thick/ : /you said it thin/i); await p.close();
+  }
+  const p = await open({ unit: 'ayah', surah: 2, ayah: 22 }); await p.click('#maskBtn');
+  const say = async k => { await p.click(`.w[data-i="${k}"]`); const t = await p.textContent('#wdBody'); await p.evaluate(() => wordDlg.close()); return t; };
+  const i = await p.evaluate(() => __app.S[0].d.findIndex(w => w.replace(/[^\u0621-\u064a]/g, '') === 'لله')); assert.match(await say(i), /Allah thin/);
+  assert.match(await say(3), /ر thick/); await p.close();
+});
+
+test('makharij off: a sound-alike letter is no mistake; on: it is. Another word is a mistake either way', async () => {
+  for (const [mk, raw, stops] of [[true, r => r.replace('ذ', 'ز'), true], [false, r => r.replace('ذ', 'ز'), false], [false, () => 'ءَكرَمتَهُم', true]]) {
+    const p = await open({ unit: 'ayah', surah: 2, ayah: 6 }); if (!mk) await p.evaluate(() => makharijOn.click()); await withMac(p);
+    const r = await live(p, windowsOf(timed(2, 6, 6, { 5: raw })), 30);
+    assert.strictEqual(r.stop != null, stops, JSON.stringify([mk, String(raw), r.stop, r.title, r.pos])); await p.close();
+  }
+});
+
+test('my lehja: "I said it right" → that sound in that word is right from then on, after two words everywhere; Forget clears it', async () => {
+  const p = await open({ unit: 'ayah', surah: 2, ayah: 6 }); await withMac(p);
+  const say = o => windowsOf(timed(2, 6, 6, o)), z = r => r.replace('ذ', 'ز');
+  let r = await live(p, say({ 5: z }), 30); assert.strictEqual(r.stop, 5);
+  await p.waitForTimeout(500); await p.click('#scRight');
+  await p.evaluate(() => { doneBtn.click(); sAgain.click(); }); await startTasmi(p); await live(p, [{ ph: '' }], 500, true);
+  r = await live(p, say({ 5: z }), 30); assert.deepStrictEqual([r.stop, r.pos], [null, r.n], 'not stopped on it again');
+  // the same sound in another word still is, once
+  await p.evaluate(() => { doneBtn.click(); sAgain.click(); }); await startTasmi(p); await live(p, [{ ph: '' }], 500, true);
+  r = await live(p, say({ 8: z }), 30); assert.strictEqual(r.stop, 8); await p.waitForTimeout(500); await p.click('#scRight');
+  assert.strictEqual(await p.evaluate(() => JSON.parse(localStorage['tasmi.lehja']).length), 2); assert.match(await p.textContent('#lehjaTxt'), /2 words/);
+  await p.evaluate(() => lehjaClear.click()); assert.strictEqual(await p.evaluate(() => lehja.hidden), true);
+  assert.deepStrictEqual(p.errs, []); await p.close();
 });
 
 test('the correction in Husain\'s voice: only the word itself is asked for — with its hold when it is for ahkam', async () => {

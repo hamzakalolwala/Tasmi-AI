@@ -88,6 +88,12 @@ class SoundEars:
         if self.p is None:
             self.p, self.window = Phonemes(device, half=half), 8.0
         self.name, self.device, self.lock = MODEL, self.p.device, threading.Lock()
+        self.heavy = None
+        try:
+            from heavy import Heavy
+            self.heavy = Heavy()                          # thick / thin Allah, from the sound itself
+        except Exception as e:
+            print(f'(thick / thin Allah not checked: {e})', flush=True)
         self.transcribe(b'\x00\x00' * 16000)              # warm up
 
     def transcribe(self, pcm):
@@ -100,11 +106,17 @@ class SoundEars:
         audio = np.frombuffer(pcm, dtype='<i2').astype(np.float32) / 32768.0
         audio = audio[-int(16000 * self.window):]
         if len(audio) < 1600 or (float(np.sqrt(np.mean(audio[-16000 * 3:] ** 2))) < 0.004 and float(np.abs(audio).max()) < 0.05):
-            return {'ph': '', 'lp': None}
+            return {'ph': '', 'lp': None, 'hv': None}
         with self.lock:
             lp = self.p.logprobs(audio)
         q = np.clip(np.round(-np.asarray(lp, dtype=np.float32) * 16), 0, 255).astype(np.uint8)
-        return {'ph': self.p.greedy(lp)[0], 'lp': base64.b64encode(q.tobytes()).decode()}
+        ph, at = self.p.greedy(lp); hv = None
+        if self.heavy and 'للَ' in ph:
+            try:                                          # (short audio is padded in front: its frames start later)
+                hv = self.heavy(audio, ph, at, max(0, len(lp) - round(len(audio) / 640)))
+            except Exception:
+                pass
+        return {'ph': ph, 'lp': base64.b64encode(q.tobytes()).decode(), 'hv': hv}
 
 
 class Ears:
@@ -336,10 +348,10 @@ def main():
                 # still busy with an earlier check after 3 s: the phone has given up on this one — don't queue it
                 return self._send(503, {'error': 'busy'})
             ears.lock.release()
-            lp = None
+            lp = hv = None
             try:
                 if ears.kind == 'phonemes':
-                    r = ears.check(pcm); text, lp = r['ph'], r['lp']
+                    r = ears.check(pcm); text, lp, hv = r['ph'], r['lp'], r['hv']
                 else:
                     text = ears.transcribe(pcm)
             except Exception as e:
@@ -347,7 +359,7 @@ def main():
             ms = int((time.time() - t0) * 1000)
             if ms > 2500:
                 print(f'{time.strftime("%H:%M:%S")}  slow check: {ms} ms (is the Mac busy, hot, or asleep?)', flush=True)
-            self._send(200, {'text': '' if ears.kind == 'phonemes' else text, 'ph': text if ears.kind == 'phonemes' else None, 'lp': lp,
+            self._send(200, {'text': '' if ears.kind == 'phonemes' else text, 'ph': text if ears.kind == 'phonemes' else None, 'lp': lp, 'hv': hv,
                              'ms': ms, 'model': ears.name,
                              'sec': round(len(pcm) / 32000, 2), 'full': len(pcm) >= 32000 * getattr(ears, 'window', 8) * 0.98})
 

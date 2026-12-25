@@ -18,7 +18,7 @@ curl -fsSL -o "$TMP/tasmi.zip" "https://codeload.github.com/hamzakalolwala/Tasmi
 unzip -q "$TMP/tasmi.zip" -d "$TMP"
 SRC="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | head -1)"
 rm -rf site && cp -R "$SRC/site" site
-cp "$SRC/server/tasmi_server.py" "$SRC/server/phonemes.py" "$SRC/server/voice_sounds.py" "$SRC/server/voice_align.js" "$SRC/server/voice_split.js" .
+cp "$SRC/server/tasmi_server.py" "$SRC/server/phonemes.py" "$SRC/server/heavy.py" "$SRC/server/heavy.json" "$SRC/server/voice_sounds.py" "$SRC/server/voice_align.js" "$SRC/server/voice_split.js" .
 rm -rf "$TMP"
 if [ ! -d venv ]; then echo "First time: setting up Python (a few minutes)…"; python3 -m venv venv; fi
 . venv/bin/activate

@@ -124,6 +124,7 @@ public class MainActivity extends Activity {
                         o.put("type", "window"); o.put("text", r.optString("text")); o.put("ms", took); o.put("full", fullS);
                         if (r.has("ph") && !r.isNull("ph")) o.put("ph", r.optString("ph"));
                         if (r.has("lp") && !r.isNull("lp")) o.put("lp", r.optString("lp"));   // per-frame scores (GOP)
+                        if (r.has("hv") && !r.isNull("hv")) o.put("hv", r.optJSONArray("hv"));   // thick / thin Allah
                         o.put("via", "server"); o.put("serverMs", r.optInt("ms")); o.put("model", r.optString("model"));
                         o.put("sec", r.optDouble("sec")); o.put("sent", audio.length / (double) Mic.RATE);
                         sendJson(o);
