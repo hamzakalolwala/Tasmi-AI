@@ -603,6 +603,20 @@ test('a mistake he reads on after: only that word is marked, the right words aft
   await p.close();
 });
 
+test('the button that chooses what to recite says so, and a safha, a ruba and an ayah chosen there are shown', async () => {
+  for (const viewport of [{ width: 1366, height: 700 }, { width: 360, height: 640 }]) {
+    const p = await open({ unit: 'page', page: 1 }); await p.setViewportSize(viewport);
+    const seen = await p.evaluate(() => { const b = unitDesc.getBoundingClientRect(), t = getComputedStyle(unitDesc, '::before').content; return { t, ok: b.left >= 0 && b.right <= innerWidth && b.height >= 40 && unitDesc.scrollWidth <= unitDesc.clientWidth + 1, fits: document.documentElement.scrollHeight <= innerHeight }; });
+    assert.match(seen.t, /Choose what to recite/); assert.ok(seen.ok && seen.fits, JSON.stringify(seen));
+    for (const [unit, set, first] of [['page', ['#page', '50'], [3, 1]], ['ruba', ['#para', '2'], [2, 142]], ['ayah', ['#ayah', '255'], [2, 255]]]) {
+      await p.click('#unitDesc'); await p.selectOption('#unit', unit); if (unit === 'ayah') await p.selectOption('#surah', '2');
+      await p.fill(set[0], set[1]); await p.press(set[0], 'Tab'); await p.click('#goDlg .btn.main');
+      await p.waitForFunction(f => __app.S[0].sn === f[0] && __app.S[0].an === f[1], first, { timeout: 5000 });
+    }
+    await p.close();
+  }
+});
+
 test('a longer skip: one correction; if he goes on all the same, the page goes to where he is in one step', async () => {
   const p = await open({ unit: 'range', surah: 110, from: 1, to: 3 }); await withMac(p);
   const tl = timed(110, 1, 3), a = await live(p, windowsOf(tl).filter(w => w.t < tl[2][3][1] * 0.04), 20); assert.strictEqual(a.stop, null);
