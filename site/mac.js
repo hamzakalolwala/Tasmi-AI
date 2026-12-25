@@ -11,6 +11,7 @@
   const RATE = 16000, RING = RATE * 16;
   const ring = new Float32Array(RING);
   let written = 0, sentUpTo = -1, live = false, busy = false, timer = null, ctx = null, stream = null, src = null, node = null;
+  let gen = 0;                                                       // which opening of the microphone
   let ready = false, model = '', device = '', paused = false, floor = 0, voiceN = 0, voiceWhy = '';
   const session = Math.random().toString(36).slice(2);
 
@@ -40,7 +41,7 @@
       };
       src.connect(node); node.connect(ctx.destination);           // (a ScriptProcessor only runs when connected)
       if (ctx.state === 'suspended') await ctx.resume();
-      written = 0; floor = 0; sentUpTo = -1;
+      written = 0; floor = 0; sentUpTo = -1; gen++;
       return true;
     } catch (e) {
       micOff(); report('the microphone could not be opened here (' + (e && e.name || e) + ')');
@@ -68,14 +69,15 @@
     const pcm = since(append ? sentUpTo : floor);
     if ((!append && pcm.length <= RATE / 2) || (append && pcm.length < RATE / 4)) return schedule(150);
     busy = true;
-    const t0 = performance.now();
+    const t0 = performance.now(), my = gen;
     try {
       const r = await fetch('transcribe', {
         method: 'POST', body: pcm.buffer,
         headers: { 'Content-Type': 'application/octet-stream', 'X-Tasmi-Session': session, ...(append ? { 'X-Tasmi-Append': '1' } : {}) },
       });
       const j = await r.json();
-      if (r.status === 409) { sentUpTo = -1; }
+      if (my !== gen || !live) { /* sound from before the microphone was closed */ }
+      else if (r.status === 409) { sentUpTo = -1; }
       else if (!r.ok) { sentUpTo = -1; report(j.error || 'HTTP ' + r.status); }
       else {
         sentUpTo = at;

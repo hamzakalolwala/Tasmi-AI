@@ -94,9 +94,11 @@ details.server{margin-top:8px;border-top:1px solid var(--line);font-size:14px}
 .ln{width:100%;margin:0 auto;display:flex;justify-content:space-between;align-items:baseline;white-space:nowrap}
 .ln.fit{width:max-content}
 .ln.tail{justify-content:flex-end}.ln.head{justify-content:flex-start}.ln.mid{justify-content:center}
-.ln .w{padding:0 .07em}
+.ln .w,.ln .cx{padding:0 .07em}
+/* on the page, not in the part being tested */
+.cx,.cxa{opacity:.55}.cx i{font-style:normal}
 /* the printed mushaf's own letters: one drawing a word */
-.qcf .w{padding:0 .045em}
+.qcf .w,.qcf .cx{padding:0 .045em}
 .qcf .ln .am{font-size:1em;border:0;padding:0;margin:0;min-width:0;height:auto;top:0;align-self:auto;display:block;line-height:inherit}
 #mushaf:not(.hide) .qcf .w.ok{--wb:var(--green2)}
 .ln .am:last-child{margin-left:0}
@@ -205,6 +207,26 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
  .srv{grid-template-columns:minmax(0,1fr) 150px auto}.srv label:first-child{grid-column:auto}
  #stopCard .row{grid-template-columns:repeat(3,1fr)}#scGo{grid-column:auto}
 }
+#seekBtn{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:none;color:var(--green);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#seekBtn svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;pointer-events:none;flex:none}#seekBtn rect{fill:currentColor}
+#seekBtn.on{background:var(--red);border-color:var(--red);color:#fff}
+#seekBtn[hidden],#seekBox[hidden]{display:none}
+#seekBox{position:fixed;z-index:8;left:12px;right:12px;bottom:calc(var(--bar-h,120px) + 10px);max-width:460px;margin:0 auto;padding:14px 52px 14px 16px;background:var(--card);border:1px solid var(--line);border-top:4px solid var(--green);border-radius:16px;box-shadow:0 10px 34px rgba(60,48,20,.22);font-size:15px}
+#seekBox #seekX{position:absolute;right:8px;top:8px}#seekTitle b{color:var(--green)}
+#seekHeard{font-family:"Amiri Quran",serif;font-size:19px;line-height:1.9;min-height:1.9em;overflow:hidden;white-space:nowrap}
+#pickS{text-align:left;margin-bottom:10px}
+#pickList{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.pk{display:block;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:11px 14px 12px;cursor:pointer}
+.pk.me{border:2px solid var(--green)}.pk:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+@media (hover:hover){.pk:hover{border-color:var(--gold);background:#fbf7ec}}
+.pk-h{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 10px;font-size:14px}.pk-h b{color:var(--green)}.pk-h span{color:var(--mute);font-size:13px}.pk-h em{font-style:normal;font-size:12px;font-weight:600;margin-left:auto;padding:2px 9px;border-radius:99px;color:var(--green);background:var(--green2)}
+.pk-a,.pk-t{direction:rtl;text-align:right;font-family:"Amiri Quran",serif}
+.pk-a{font-size:21px;line-height:2.05;padding:2px 10px;margin:4px 0;border-radius:10px;background:#f6e7bd;max-height:9em;overflow:hidden}
+.pk-t{font-size:17px;line-height:2;color:var(--mute);max-height:4em;overflow:hidden}.pk .n{font-family:inherit;color:var(--gold);font-size:.75em}
+.pk-s small{font-size:11.5px;font-weight:600;color:var(--mute)}.pk-e{font-size:13px;color:var(--mute)}
+.w.found{--wb:#f6e7bd}
+.lnk{border:0;background:none;padding:6px 0;font:inherit;font-weight:600;color:var(--green);text-decoration:underline;cursor:pointer}
+@media (max-width:640px){#seekBtn{padding:0 13px}#seekBtn span{display:none}}
 /* a laptop: the correction beside the page, never over it */
 @media (min-width:1040px){
  header{padding:6px 14px}
@@ -278,7 +300,7 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
     <label>Tajweed colours<input type="checkbox" id="colourOn" checked></label>
     <label>Say the right word<input type="checkbox" id="voiceOn" checked></label>
     <label class="appOnly">Quran model listens<input type="checkbox" id="quranOn" checked></label>
-    <label class="appOnly">Turn the page by itself<input type="checkbox" id="autoPage" checked></label>
+    <label class="appOnly">Open the next part by itself<input type="checkbox" id="autoPage" checked></label>
     <label class="appOnly">Mutashabihat<input type="checkbox" id="mutaOn" checked></label>
   </div>
   <div class="appOnly checks">
@@ -344,11 +366,20 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
   <div class="heard" id="heard" dir="rtl"></div>
   <div class="stats" id="stats"></div>
   <div class="in">
+    <button class="btn" id="seekBtn" aria-label="Hold and recite any ayah to open it" title="Hold and recite any ayah to open it"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg><span>Hold to find an ayah</span></button>
     <button class="btn" id="hintBtn">Hint</button>
     <button class="btn main" id="mainBtn"><span class="lvl" id="lvl"></span><span id="mainTxt">Start tasmi</span></button>
     <button class="btn" id="doneBtn">Finish</button>
   </div>
 </div>
+
+<div id="seekBox" hidden role="status"><button class="btn sm ic x" id="seekX" aria-label="Close">✕</button><div id="seekTitle"></div><div id="seekHeard" dir="rtl"></div></div>
+
+<dialog id="pickDlg"><div class="dlg">
+  <div class="dh"><h2 id="pickT"></h2><button class="btn sm ic x" data-close aria-label="Close">✕</button></div>
+  <div class="sub" id="pickS"></div>
+  <div id="pickList"></div>
+</div></dialog>
 
 <dialog id="wordDlg"><div class="dlg">
   <h2 id="wdWord"></h2>
@@ -367,10 +398,10 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
   </div>
 </div></dialog>
 
-<script src="native.js?v=45"></script>
-<script src="mac.js?v=45"></script>
-<script src="recite.js?v=45"></script>
-<script>window.TASMI_V = "45";</script>
-<script src="app.js?v=45"></script>
+<script src="native.js?v=46"></script>
+<script src="mac.js?v=46"></script>
+<script src="recite.js?v=46"></script>
+<script>window.TASMI_V = "46";</script>
+<script src="app.js?v=46"></script>
 </body>
 </html>

@@ -18,7 +18,7 @@
   const log = [];
   // (the text writes the open tanweens with other marks — ٗ ٞ ٖ — that the font lacks or draws as something else)
   const TANWEEN = { '\u0657': '\u08F0', '\u065E': '\u08F1', '\u0656': '\u08F2' };
-  const disp = (ai, k) => S[ai].d[k].replace(/[\u0656\u0657\u065E]/g, c => TANWEEN[c]);
+  const shown = (a, k) => a.d[k].replace(/[\u0656\u0657\u065E]/g, c => TANWEEN[c]), disp = (ai, k) => shown(S[ai], k);
   const wordName = i => passage[i] ? disp(passage[i][0], passage[i][1]) : '';
   const ayahRef = (sn, an) => `${sn}:${an}`;
   const refOf = i => ayahRef(S[passage[i][0]].sn, S[passage[i][0]].an);
@@ -37,7 +37,12 @@
     cl($('ayah'), 1, n); const f = cl($('from'), 1, n); $('to').value = Math.max(f, Math.min(n, +$('to').value || n));
     return $('unit').value;
   }
+  /** An open test: from an ayah found with the microphone button, on through the mushaf until Finish. r: the ayat loaded (10
+   *  pages at a time), a: its first word here, land: where he may go on from (the ayah again, or after it), carry: the words
+   *  of the pages before these */
+  let run = null;
   function chosen() {
+    if (run) return { r: run.r, label: '' };
     const u = clampInputs(), j = +$('para').value, sn = +$('surah').value;
     if (u === 'page') return { r: DIV.page[+$('page').value - 1], label: 'Safha ' + $('page').value };
     if (u === 'juz') return { r: DIV.juz[j - 1], label: 'Para ' + j };
@@ -47,6 +52,7 @@
     return { r: [idOf(sn, +$('from').value), idOf(sn, +$('to').value)], label: '' };
   }
   function step(d, keep) {
+    if (run) { const id = d > 0 ? run.r[1] + 1 : run.r[0] - 1; run = null; return id >= 1 && id <= 6236 ? goTo(...sa(id), 0) : build(keep); }
     const u = $('unit').value;
     if (u === 'page') $('page').value = +$('page').value + d;
     else if (u === 'juz') $('para').value = +$('para').value + d;
@@ -65,6 +71,12 @@
   }
   /** show the part (safha, ruba, …) that holds this ayah, and carry on from its word k — the microphone stays on */
   async function goTo(sn, an, k) {
+    run = null; aim(sn, an);
+    await build(true);
+    pos = Math.max(0, passage.findIndex(([ai, x]) => S[ai].sn === sn && S[ai].an === an && x === k));
+    setMain(); render();
+  }
+  function aim(sn, an) {
     const id = idOf(sn, an), u = $('unit').value, inside = r => id >= r[0] && id <= r[1];
     if (u === 'page') $('page').value = DIV.page.findIndex(inside) + 1;
     else if (u === 'juz') $('para').value = DIV.juz.findIndex(inside) + 1;
@@ -73,9 +85,28 @@
       const len = u === 'range' ? +$('to').value - +$('from').value : 0;
       $('surah').value = sn; $('ayah').value = an; $('from').value = an; $('to').value = Math.min(SURAHS[sn - 1][3], an + len);
     }
-    await build(true);
-    pos = Math.max(0, passage.findIndex(([ai, x]) => S[ai].sn === sn && S[ai].an === an && x === k));
-    setMain(); render();
+  }
+  /** the open test from this ayah on; said: how many of its words he has just recited (he may go on after them, or begin
+   *  the ayah again); carry: the test is already going on, these are the words before */
+  async function startRun(sn, an, said, carry) {
+    aim(sn, an);
+    const id = idOf(sn, an), pg = DIV.page.findIndex(r => id >= r[0] && id <= r[1]);
+    run = { sn: carry ? run.sn : sn, an: carry ? run.an : an, r: [DIV.page[pg][0], DIV.page[Math.min(603, pg + 9)][1]], carry: carry || [] };
+    const my = run; await build(true); if (run !== my || !S.length) return false;
+    run.a = pos = Math.max(0, passage.findIndex(([ai]) => S[ai].sn === sn && S[ai].an === an));
+    run.land = carry ? null : { b: Math.min(passage.length, pos + said), n: 0 };
+    if (!listening) startListening();
+    setMain(); render(); return true;
+  }
+  /** the first words of an open test: from where does he go on? hits: the places (recite.js finder) they fit; last: judge
+   *  them anyway. false = not clear yet */
+  function landed(hits, last) {
+    const g0 = gpos(0), a = run.a, b = run.land.b, h = hits.find(x => x.from >= g0 + a - 2 && x.from <= g0 + b + 8);
+    if (!h && !last) return false;
+    // (after the ayah he recited: the first words may have been said before the microphone was on again)
+    if (h) { let c = Math.max(a, h.from - g0); if (c > b && c <= b + 4) { for (let i = b; i < c; i++) mark(i, 'ok'); } pos = c; }
+    run.a = Math.min(pos, b); run.land = null; if (qt) qt.forget(0); qt = null;
+    return true;
   }
   const surahCache = {};
   /** fetch JSON, retrying twice (a flaky phone connection) */
@@ -98,18 +129,22 @@
     return phonCache[n];
   }
   async function build(keep) {
+    if (typeof keep !== 'boolean') run = null;              // (chosen by hand)
     showSel();
     const { r: [f, l], label } = chosen();
     const [s0, a0] = sa(f), [s1, a1] = sa(l);
-    const newLabel = (label ? label + ' · ' : '') + `${SURAHS[s0 - 1][2]} ${ayahRef(s0, a0)}` + (f !== l ? ` – ${s1 !== s0 ? SURAHS[s1 - 1][2] + ' ' : ''}${ayahRef(s1, a1)}` : '');
+    const newLabel = run ? `From ${SURAHS[run.sn - 1][2]} ${run.sn}:${run.an} · Until you tap Finish` : (label ? label + ' · ' : '') + `${SURAHS[s0 - 1][2]} ${ayahRef(s0, a0)}` + (f !== l ? ` – ${s1 !== s0 ? SURAHS[s1 - 1][2] + ' ' : ''}${ayahRef(s1, a1)}` : '');
     lsSet('tasmi.sel', { unit: $('unit').value, page: $('page').value, para: $('para').value, ruba: $('ruba').value, nisf: $('nisf').value,
       surah: $('surah').value, ayah: $('ayah').value, from: $('from').value, to: $('to').value });
     const token = (build.token = (build.token || 0) + 1);
-    const ayat = [];
+    const ayat = [], pre = [], post = [], pgOf = id => DIV.page.find(x => id >= x[0] && id <= x[1]), f0 = LINES ? pgOf(f)[0] : f, l1 = LINES ? pgOf(l)[1] : l;
     try {
-      for (let sn = s0; sn <= s1; sn++) {
-        const data = await loadSurah(sn);
-        for (let an = sn === s0 ? a0 : 1; an <= (sn === s1 ? a1 : data.length); an++) ayat.push(data[an - 1]);
+      const [p0, b0] = sa(f0), [p1, b1] = sa(l1);
+      for (let sn = p0; sn <= p1; sn++) loadSurah(sn).catch(() => {});   // (all at once)
+      for (let sn = p0; sn <= p1; sn++) {
+        const data = await loadSurah(sn).catch(e => { if (sn >= s0 && sn <= s1) throw e; });
+        if (!data) continue;                                 // (only a neighbour on the page: the part itself is here)
+        for (let an = sn === p0 ? b0 : 1; an <= (sn === p1 ? b1 : data.length); an++) { const id = idOf(sn, an); (id < f ? pre : id > l ? post : ayat).push(data[an - 1]); }
       }
     } catch (e) {
       if (token === build.token) note(`Could not load ${esc(SURAHS[s0 - 1][2])} — check your internet connection and choose it again.`, true);
@@ -120,9 +155,9 @@
     // (the name in bold; the ayat never broken in the middle of a number)
     $('unitDesc').innerHTML = unitLabel.split(' · ').map((x, i) => i ? ' <span class="dot">·</span> ' + x.split(' – ').map(esc).map(y => `<span>${y}</span>`).join(' – ') : `<b>${esc(x)}</b>`).join('');
     if ($('note').dataset.err && !listening) note('');
-    AP.last = null; AP.moved = Date.now();
+    AP.last = null;
     if (keep !== true && (listening || wantListen)) stopListening();
-    S = ayat; passage = [];
+    S = ayat; PRE = pre; POST = post; passage = [];
     S.forEach((a, ai) => a.d.forEach((_, k) => passage.push([ai, k])));
     T = Recite.tokens(S, passage);
     layout();
@@ -131,13 +166,17 @@
   /** the passage's words on sheets, one per page of the printed mushaf, each fitted to the screen: nothing scrolls. In
    *  its printed lines ("Mushaf lines") or running on */
   const BASMALA = 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ';
+  // the page is always the whole printed page: the ayat on it outside the part (PRE, POST) are shown, and not tested (ctx)
+  let PRE = [], POST = [], ctx = [];
   let sheets = [], sheetOf = [], view = 0, picked = 0;      // the sheet shown; when he last turned one by hand
   function layout() {
-    const box = $('mushaf'); box.innerHTML = ''; spans = []; sheets = []; sheetOf = [];
+    const box = $('mushaf'); box.innerHTML = ''; spans = []; sheets = []; sheetOf = []; ctx = [];
     const byLine = !!LINES && $('linesOn').checked;
     let into = null, lineId = 0, page = null;
-    passage.forEach(([ai, k], i) => {
-      const a = S[ai], id = LINES ? lineOf(a, k) : (i / 130 | 0) << 4;
+    const all = []; for (const a of PRE) a.d.forEach((_, k) => all.push([a, k, -1]));
+    passage.forEach(([ai, k], i) => all.push([S[ai], k, i])); for (const a of POST) a.d.forEach((_, k) => all.push([a, k, -1]));
+    all.forEach(([a, k, i], n) => {
+      const id = LINES ? lineOf(a, k) : (n / 130 | 0) << 4;
       if (id >> 4 !== page) {
         page = id >> 4; lineId = 0;
         const sh = document.createElement('div'); sh.className = 'sheet ' + (byLine ? 'lines' : 'run'); sh.dataset.page = LINES ? page : '';
@@ -151,11 +190,11 @@
         if (a.sn !== 1 && a.sn !== 9) add('sh bs', BASMALA);
       }
       if (byLine && id !== lineId) { into = document.createElement('div'); into.className = 'ln'; into.dataset.line = id; sheet.appendChild(into); lineId = id; }
-      const sp = document.createElement('span'); sp.className = 'w p'; sp.dataset.i = i;
-      const t = document.createElement('i'); t.textContent = disp(ai, k); sp.appendChild(t);
-      spans.push(sp); sheetOf.push(sheets.length - 1); into.appendChild(sp); into.appendChild(document.createTextNode(' '));
+      const sp = document.createElement('span'); sp.className = i < 0 ? 'cx' : 'w p'; if (i >= 0) sp.dataset.i = i;
+      const t = document.createElement('i'); t.textContent = shown(a, k); sp.appendChild(t);
+      if (i < 0) ctx.push([sp, a, k, sheets.length - 1]); else { spans.push(sp); sheetOf.push(sheets.length - 1); } into.appendChild(sp); into.appendChild(document.createTextNode(' '));
       if (k === a.d.length - 1) {
-        const am = document.createElement('span'); am.className = 'am'; am.textContent = a.an.toLocaleString('ar-EG');
+        const am = document.createElement('span'); am.className = i < 0 ? 'am cxa' : 'am'; am.textContent = a.an.toLocaleString('ar-EG');
         into.appendChild(am); into.appendChild(document.createTextNode(' '));
       }
     });
@@ -183,13 +222,14 @@
     if (!sh.dataset.font) { sh.classList.add('wait'); setTimeout(() => sh.classList.remove('wait'), 1500); }   // (not first one script, then the other)
     const [f, f1, f2] = await Promise.all([pageFont(+sh.dataset.page), bs ? pageFont(1) : null, pageFont(+sh.dataset.page, true)]);
     if (f && f !== sh.dataset.font && sheets[n] === sh) {
-      spans.forEach((sp, i) => {
-        if (sheetOf[i] !== n) return;
-        const [ai, k] = passage[i], a = S[ai], g = GL[a.sn - 1][a.an - 1].split('|');
+      const put = (sp, a, k) => {
+        const g = GL[a.sn - 1][a.an - 1].split('|');
         const pl = g[k][0] === '~';                            // (its coloured drawing is faulty: the plain one)
-        sp.firstChild.textContent = pl ? g[k].slice(1) : g[k]; sp.firstChild.style.fontFamily = pl && f2 ? `"${f2}"` : ''; sp.setAttribute('aria-label', disp(ai, k));
+        sp.firstChild.textContent = pl ? g[k].slice(1) : g[k]; sp.firstChild.style.fontFamily = pl && f2 ? `"${f2}"` : ''; sp.setAttribute('aria-label', shown(a, k));
         if (k === a.d.length - 1) { const e = sp.nextElementSibling; if (e) e.textContent = g[k + 1]; }
-      });
+      };
+      spans.forEach((sp, i) => { if (sheetOf[i] === n) put(sp, S[passage[i][0]], passage[i][1]); });
+      ctx.forEach(([sp, a, k, sn]) => { if (sn === n) put(sp, a, k); });
       if (f1) sh.querySelectorAll('.bs').forEach(b => { b.style.fontFamily = f1; b.textContent = GL[0][0].split('|').slice(0, 4).join(' '); });
       sh.dataset.font = f; sh.style.fontFamily = `"${f}"`; sh.classList.add('qcf');
       if (n === view) fitLines();
@@ -225,8 +265,8 @@
     sh.style.left = ''; const r = sh.getBoundingClientRect(), b = box.getBoundingClientRect();
     sh.style.left = Math.round(Math.max(0, Math.min(innerWidth / 2 - (r.left + r.right) / 2, b.right - r.right))) + 'px';
     // does the passage start inside a printed line (the ayah before ends on it)?
-    const a0 = S[0], inside = view === 0 && a0.an > 1 && LINES[a0.sn - 1][a0.an - 2].slice(-2)[0] === lineOf(a0, 0);
-    const z = S[S.length - 1], nx = LINES[z.sn - 1][z.an], end = view === sheets.length - 1 && nx && nx[0] === LINES[z.sn - 1][z.an - 1].slice(-2)[0];   // … or end inside one?
+    const a0 = PRE[0] || S[0], inside = view === 0 && a0.an > 1 && LINES[a0.sn - 1][a0.an - 2].slice(-2)[0] === lineOf(a0, 0);
+    const z = POST[POST.length - 1] || S[S.length - 1], nx = LINES[z.sn - 1][z.an], end = view === sheets.length - 1 && nx && nx[0] === LINES[z.sn - 1][z.an - 1].slice(-2)[0];   // … or end inside one?
     L.forEach((l, x) => {
       const short = w[x] * fs < width * 0.72, first2 = l.dataset.line >> 4 <= 2;   // (pages 1 and 2 are centred in the mushaf)
       l.className = 'ln' + (first2 ? ' mid' : !short ? '' : x === 0 && inside ? ' tail' : x === L.length - 1 && end ? ' head' : ' mid');
@@ -238,7 +278,8 @@
     W = passage.map(() => ({ st: 'p', everWrong: false, heard: '' }));
     if (typeof verdicts !== 'undefined') redo = {};
     hkSeen = 0; tailTill = 0; hkGap = null; trail.length = 0; $('hkNote').className = '';
-    pos = 0; selfPtr = 0; picked = 0; hints = new Set(); heardFinal = ''; interim = ''; dropN = 0; live = null; hideStop();
+    found = null; kept = false; $('seekBox').hidden = true;
+    pos = (run && run.a) || 0; selfPtr = 0; picked = 0; hints = new Set(); heardFinal = ''; interim = ''; dropN = 0; live = null; hideStop();
     if (typeof verdicts !== 'undefined') { verdicts.clear(); if (verifying) clearTimeout(verifying.timer); verifying = null; qt = null; googleDone = googleNow = ''; weak = false; quality.length = 0; }
     render();
   }
@@ -373,6 +414,7 @@
         setMain(); status();
       });
     }
+    if (seek) seekEnd(); $('seekBox').hidden = true; if (!run) found = null;
     note(''); heardFinal = ''; interim = ''; dropN = 0; forgetVerdicts(pos);
     wantListen = true;
     googleDone = googleNow = ''; if (qt) qt.forget(pos);
@@ -391,6 +433,7 @@
   // screen off / tab hidden: Chrome stops the microphone; carry on by itself when the page is back
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
+      if (seek) seekEnd();
       if (wantListen && mode === 'mic') { hiddenWhileListening = true; forgetVerdicts(pos); sayToken++; muted = false; interim = ''; pending = null; clearTimeout(pendingT); if (L) L.stop(); listening = false; wake = null; }
     } else if (hiddenWhileListening) {
       hiddenWhileListening = false;
@@ -418,6 +461,11 @@
     if (!fatiha && (!text || Recite.isPreamble(said))) {
       if (final) { addLog({ heard: said, result: 'basmala / isti\'adha — ignored' }); heardFinal = ''; live = null; dropN = 0; render(); }
       return;
+    }
+    if (run && run.land) {                                  // an open test begins: from where does he go on?
+      if (!FT) { loadText(); if (!final) return render(); }
+      const q = Recite.words(text).map(Recite.norm).join('');
+      if (!landed(FT ? FT.places(q, true) : [], final)) return render();
     }
     // words already confirmed while this phrase was still going on are not looked at again (a long phrase — Android
     // may send a whole page as one — would otherwise get slower to check with every word)
@@ -460,6 +508,7 @@
         for (const wi of [...verdicts.keys()]) if (wi < d.commit) { if (verdicts.get(wi) === 'said') entry.note = (entry.note ? entry.note + '; ' : '') + `${wordName(wi)}: Quran model heard it right (Google misheard)`; verdicts.delete(wi); }
         pos = Math.max(pos, d.commit); entry.result = 'ok → ' + (pos < passage.length ? wordName(pos) : 'end');
         hideStop();
+        if (pos >= passage.length && run) { addLog(entry); return runOn(); }
         if (pos >= passage.length) toastNote('MashaAllah, you reached the end. Tap <b>Finish</b> for your result, or <b>Next</b> for the next part.');
       } else { entry.result = 'did not match the passage'; if (pos > 0) toastNote(`That didn't match. Carry on from <b>${esc(wordName(pos))}</b>.`); }
       addLog(entry);
@@ -532,6 +581,7 @@
     const ears = ev.via === 'server' ? 'mac' : 'phone';
     if (ears !== earsWere) { earsWere = ears; addLog({ heard: '', result: ears === 'mac' ? `listening with the Mac server: ${ev.model} (${ev.serverMs} ms on the Mac, ${ev.ms} ms round trip${serverFails ? `; back after ${serverFails} failed tr${serverFails > 1 ? 'ies' : 'y'}` : ''})` : `listening with the phone's own model${$('serverUrl').value.trim() ? '' : ' (no Mac server set — Settings → Mac server: the Mac hears much better)'}` }); }
     if (ears === 'mac') serverFails = 0;
+    if (seek) { if (!ev.error) seekWindow(ev); return; }
     if (muted || !wantListen || mode !== 'mic' || !quranWanted() || ev.error) return;
     if (pos >= passage.length && Date.now() > tailTill) { roam(ev); return; }
     // the sounds model (server/phonemes.py) writes sounds, checked against the passage's expected sounds
@@ -550,6 +600,12 @@
     }
     if (qt && qt.sounds !== sounds) qt = null;
     if (!qt) { qt = Recite.tracker(T, passage.length, { makharij: $('makharijOn').checked, ph: sounds ? PU : null, hukm: sounds && ahkamOn(), heavy: i => heavyOf(i).find(c => c === 'A' || c === 'a'), lehja: lehjaSet() }); qt.sounds = sounds; }
+    if (run && run.land && sounds) {                        // an open test begins: from where does he go on?
+      if (!FD) { loadFinder(); return; }
+      lastWindowAt = Date.now(); if (ev.ph.length < 12) return render();
+      if (!landed(FD.places(ev.ph), ++run.land.n > 9)) return render();
+      return window_(ev);
+    }
     // basmala / isti'adha before the passage are not part of it (in al-Fatiha the basmala is ayah 1)
     let fatiha = false;
     for (let i = Math.max(0, pos - 8); i <= Math.min(pos, passage.length - 1); i++) { const x = S[passage[i][0]]; if (x.sn === 1 && x.an <= 2) fatiha = true; }
@@ -578,8 +634,11 @@
       if (redo[i] >= 2) { mark(i, 'ok'); delete redo[i]; if (stop && stop.i === i) hideStop(); }
     }
     if (r.pos < before) return render();
+    // in another ayah altogether: told once — then its words aren't judged here (a word of it like one here isn't his place)
+    const gone = sounds && r.quality < 0.75 && before < passage.length ? away(ev) : (AW = null);
+    if (gone && (stop || /^(wr|ms)$/.test(W[before].st))) return render();
     for (let i = pos; i < r.pos; i++) mark(i, 'ok');
-    let moved = r.pos > pos; if (moved) AP.moved = Date.now();
+    let moved = r.pos > pos;
     if (moved && !r.stop) hkGap = null;                     // (moved up to a missing word: a word half heard before the stop)
     pos = r.pos;
     const on = afterGap(r);
@@ -623,12 +682,13 @@
     const done = before < passage.length && pos >= passage.length;
     if (done) {                                             // done: the model can rest — once the last word's madd is measured
       // (auto page: it goes on listening for the next part)
-      const rest = () => { tailTill = 0; try { if (pos >= passage.length && !(sounds && $('autoPage').checked)) ears_().setLive(false); } catch (e) {} };
+      const rest = () => { tailTill = 0; try { if (pos >= passage.length && !(sounds && goesOn())) ears_().setLive(false); } catch (e) {} };
       if (sounds && ahkamOn() && ev.lp) { tailTill = Date.now() + 2500; setTimeout(rest, 2500); } else rest();
     }
-    if (moved || done) { hideStop(); if (done) toastNote('MashaAllah, you reached the end. Tap <b>Finish</b> for your result, or <b>Next</b> for the next part.'); }
+    if (moved || done) { hideStop(); if (done && !run) toastNote('MashaAllah, you reached the end. Tap <b>Finish</b> for your result, or <b>Next</b> for the next part.'); }
     ahkam(r.hukm, !!r.stop);                                // (after hideStop above: its own card stays)
-    if (sounds && !done && !moved && roam(ev, r)) return;
+    if (sounds && !done && !moved && roam(ev)) return;
+    if (gone && gone.held && !done && !moved && !r.stop) return quranStop({ wi: pos, kind: 'ms', heard: '', away: gone }, ev.text, ev.ph, r);
     if (r.stop) return quranStop(r.stop, ev.text, ev.ph, r);
     render();
   }
@@ -641,50 +701,52 @@
     getJSON('find.json?v=' + VER).then(q => { FD = Recite.finder(q); }).catch(() => { FDloading = false; });
   }
   const placeName = w => `${SURAHS[FD.words[w][0] - 1][2]} ${FD.words[w][0]}:${FD.words[w][1]}`;
-  const gpos = i => { const [ai, k] = passage[Math.min(i, passage.length - 1)]; return FD.idx(S[ai].sn, S[ai].an, k) + (i >= passage.length ? 1 : 0); };
-  const AP = { last: null, moved: 0, busy: false };
-  /** Auto page: he recites somewhere else than here → the page goes there by itself. Finished here (or nothing recited
-   *  yet): as soon as it is clear where he is. In the middle: only when he starts a new ayah elsewhere, or has been
-   *  away from this place for 3 s — and never for a similar ayah (that is a mistake to be told: mutashabihat). */
-  function roam(ev, r) {
+  const gpos = i => { const [ai, k] = passage[Math.min(i, passage.length - 1)]; return (FD || FT).idx(S[ai].sn, S[ai].an, k) + (i >= passage.length ? 1 : 0); };
+  const AP = { last: null, busy: false };
+  /** Auto page: this part is finished and he goes straight on → the next one opens by itself. Only then: during a tasmi the
+   *  page never leaves its part (Hamza: "the test should be finished first") — another ayah there is a mistake to be told
+   *  (mutashabihat) — and any other ayah is opened with the microphone button (seek, below). `near`: at the last 3 words
+   *  he has already gone on — a last word heard badly must not keep him here. */
+  /** after the last word: on into what follows? (ayah to ayah ends at the ayah chosen) */
+  const goesOn = () => !!run || ($('autoPage').checked && $('unit').value !== 'range');
+  function roam(ev) {
     if (typeof ev.ph !== 'string' || !passage.length) return false;
     if (!FD) { loadFinder(); return false; }
-    if (!$('autoPage').checked || AP.busy) return false;
-    const now = Date.now(), done = pos >= passage.length, fresh = !done && !stop && W.every(w => w.st === 'p') && pos === 0;
-    if (!done && r && (r.stop ? r.stop.heard || now - AP.moved < 3000 : r.quality >= 0.55)) { AP.last = null; return false; }
-    if (!done && !fresh && now - AP.moved < (passage[pos][1] === 0 ? 1200 : 3000)) return false;
-    const h = Recite.phFold(Recite.phNorm(ev.ph)), g0 = gpos(0), g1 = g0 + passage.length, here = g0 + pos;
+    if (!goesOn() || AP.busy) return false;
+    const now = Date.now(), done = pos >= passage.length, near = !done && pos > 0 && passage.length - pos <= 3;
+    if (!done && !near) { AP.last = null; return false; }
+    const h = Recite.phFold(Recite.phNorm(ev.ph)), g1 = gpos(0) + passage.length;
     let hit = null;
-    for (const L of done || fresh ? [36, 26, 18] : [36, 28]) {
+    for (const L of near ? [36, 28] : [36, 26, 18]) {
       if (h.length < L) continue;
-      const hits = FD.locate(h.slice(-L), done || fresh ? 0.2 : 0.15); if (!hits.length) continue;
-      const best = hits[0].err, top = hits.filter(x => x.err <= best + 0.06);
-      // the next ayat after this part win over the same words elsewhere; otherwise it has to be the only place
-      hit = (done && top.find(x => x.to > g1 && x.from < g1 + 60)) || (top.length === 1 || top[1].err > best + 0.06 ? top[0] : null)
-        || (AP.last && top.find(x => x.to >= AP.last.to - 1 && x.to <= AP.last.to + 12)) || null;
+      const hits = FD.locate(h.slice(-L), near ? 0.15 : 0.2); if (!hits.length) continue;
+      hit = hits.find(x => x.err <= hits[0].err + 0.06 && x.to >= g1 + (near ? 3 : 1) && x.from <= g1 + (near ? 15 : 40));
       if (hit) break;
     }
     if (!hit) return false;
-    // still the end of this part, or a place the page shows anyway
-    if (done ? hit.to >= g1 - 4 && hit.to <= g1 : hit.to >= g0 && hit.from < g1 && !(fresh && hit.from > g0 + 40)) { AP.last = null; return false; }
-    if (!done && !fresh) {
-      const x = FD.inside(h.slice(-28), FD.at[Math.max(g0, here - 12)], FD.at[Math.min(g1, here + 30)]);
-      if (x.err / 28 < 0.35) return false;
-    }
     const was = AP.last; AP.last = { to: hit.to, t: was && hit.to >= was.to - 2 && hit.to <= was.to + 14 ? was.t : now };
-    if (now - AP.last.t < (done || fresh ? 500 : 1000)) return false;
-    // where he began there: back from the place found, as far as the window matches
-    let a = hit.from; const from = Math.max(0, FD.at[a] - 120);
-    for (let L = h.length; L > 20; L -= 6) { const y = FD.inside(h.slice(-L), from, Math.min(FD.text.length, hit.b + 4)); if (y.err / L <= 0.2) { a = Math.min(a, FD.words.findIndex((_, w) => FD.at[w + 1] > y.from)); break; } }
-    if (done && a < g1 && hit.to >= g1) a = g1;              // (the window still holds the end of the part before)
-    let [sn, an, k] = FD.words[a]; if (k <= 2) k = 0;
-    AP.busy = true; const old = done ? keepResult() : '', w = FD.idx(sn, an, k);
-    goTo(sn, an, k).then(() => {
+    if (now - AP.last.t < (near ? 1000 : 500)) return false;
+    if (run) { AP.last = null; runOn(); return true; }
+    AP.busy = true; const old = keepResult(), [sn, an] = FD.words[g1];
+    // (he goes on from the first word of the next part: what he said while it was being found is in the window still)
+    goTo(sn, an, 0).then(() => {
       AP.busy = false; AP.last = null;
-      addLog({ heard: prettyPh(ev.ph), result: `auto page → ${unitLabel}, from ${placeName(w)}` });
+      addLog({ heard: prettyPh(ev.ph), result: `auto page → ${unitLabel}, from ${placeName(g1)}` });
       toastNote(`${old}Now on <b>${esc(unitLabel)}</b>.`);
     }, () => { AP.busy = false; });
     return true;
+  }
+  /** in the middle of the part he recites an ayah from outside it (none of it fits here): the place, once it has held for a
+   *  moment. The tracker waits for right words after a missing one, and here none come */
+  let AW = null;
+  function away(ev) {
+    if (!FD) { loadFinder(); return null; }
+    const h = Recite.phFold(Recite.phNorm(Recite.phWithoutPreamble(ev.ph, PU, pos, false))).slice(-24), g0 = gpos(0), g1 = g0 + passage.length, fresh = pos === 0;
+    if (h.length < 24) { AW = null; return null; }
+    const hits = FD.locate(h, 0.13).filter(x => (x.to < g0 - (fresh ? 40 : 0) || x.from >= g1) && !/^(1:1|27:30)$/.test(FD.words[x.to].slice(0, 2).join(':')));
+    if (!hits.length || FD.inside(h, FD.at[g0], FD.at[g1]).err / 24 < hits[0].err + 0.2) { AW = null; return null; }
+    if (!AW) AW = Date.now();
+    return { held: Date.now() - AW >= (fresh ? 2000 : 500), w: hits[0].to, more: hits.filter(x => x.err <= hits[0].err + 0.02).length - 1, went: true };
   }
   /** Mutashabihat: the word he said here is what the same words are followed by in another ayah → that ayah */
   function mutashabih(wi, heard, ph) {
@@ -709,6 +771,131 @@
     $('scMuta').hidden = false; $('scTitle').textContent = `Mutashabihat · ayah ${refOf(wi)}`;
     W[wi] = { ...W[wi], muta: [sn, an, k] };
     addLog({ heard: '', result: `mutashabihat: ${wordName(wi)} at ${refOf(wi)} — said as in ${name(sn, an)}` });
+  }
+
+  // ---------- the microphone button: hold it, recite any ayah, let go → that ayah opens. Not during a tasmi ----------
+  // What was said is looked up in the whole Quran: the sounds (the Quran model, find.json) and the words the browser's
+  // recognition wrote (text.json) — whichever is sure. A short tap keeps it listening until the ayah is found.
+  let pickSaid = 0, seek = null, SL = null, FT = null, FTload = null, found = null, kept = false;
+  const loadText = () => FTload || (FTload = getJSON('text.json?v=' + VER).then(q => { FT = Recite.finder(q, true); }).catch(() => { FTload = null; }));
+  const seekable = () => mode === 'self' ? !selfPtr || selfPtr >= W.length : !(listening || wantListen) || pos >= passage.length || (!!run && !run.carry.length && !stop && W.every(w => w.st === 'p'));
+  const refName = (sn, an) => `${SURAHS[sn - 1][2]} ${sn}:${an}`;
+  const seekText = () => Recite.withoutPreamble((seek.said + ' ' + seek.now).trim()) || (seek.said + ' ' + seek.now).trim();
+  function seekStart() {
+    if (seek) seekEnd(); if (!passage.length || !seekable()) return;
+    if (listening || wantListen) stopListening();
+    sayToken++; muted = false; note('');
+    const my = seek = { t: Date.now(), said: '', now: '', hist: [], latch: false, ask: false, up: 0, sure: null };
+    loadText(); if (quranWanted()) loadFinder();
+    try { navigator.permissions.query({ name: 'microphone' }).then(p => { if (p.state === 'prompt') my.ask = true; }, () => {}); } catch (e) {}
+    if (!SL) {
+      SL = makeListener();
+      if (SL) {
+        SL.onPartial(t => { if (seek) { seek.now = t; seekShow(); } });
+        SL.onFinal(t => { if (seek) { seek.said += ' ' + t; seek.now = ''; seekShow(); } });
+        SL.onState(({ state, reason }) => { if (seek && state === 'idle' && reason !== 'stopped' && !quranWanted()) seekEnd(NOTES[reason] ? NOTES[reason].replace(/tap <b>Continue<\/b>/g, 'try again').replace(/Tap <b>Continue<\/b>[^.]*\./g, 'Try again.') : ''); });
+      }
+    }
+    if (!SL && !quranWanted()) return seekEnd('This browser has no speech recognition. Open the page in <b>Google Chrome</b>.');
+    if (SL) SL.start(); if (quranWanted()) { try { ears_().setLive(true); } catch (e) {} }
+    my.timer = setInterval(seekTick, 100); keepAwake(true); render(); seekShow();
+  }
+  function seekEnd(msg) {
+    if (!seek) return; clearInterval(seek.timer); seek = null;
+    if (SL) SL.stop(); try { if (ears_()) ears_().setLive(false); } catch (e) {}
+    keepAwake(false); $('seekBox').hidden = true; if (msg) note(msg, true); render();
+  }
+  /** a window of the Quran model while the button is held: the places its sounds fit */
+  function seekWindow(ev) {
+    if (typeof ev.ph === 'string') { if (FD && ev.ph) { const p = FD.places(ev.ph); if (p.length) seek.hist.push(p); } seek.snd = prettyPh(ev.ph); }
+    else if (ev.text) { const t = Recite.unloop(ev.text); if (t.length > seek.said.length + seek.now.length && !SL) seek.now = t; }
+    seekShow();
+  }
+  /** the ayat it can be: [[sn, an]…] — one when it is clear */
+  function seekWhere() {
+    const F = FD || FT; if (!F) return [];
+    // sounds: the last clear place, then back through the earlier windows to where he began
+    const H = seek.hist; let s = [];
+    for (let i = H.length - 1; i >= 0 && !s.length; i--) if (H[i].length === 1) s = [{ ...H[i][0], i }];
+    if (s.length) { const c = s[0]; c.end = c.to; for (let i = c.i + 1; i < H.length; i++) { const e = H[i].find(x => x.to >= c.end - 1 && x.to <= c.end + 12); if (e) c.end = Math.max(c.end, e.to); } for (let i = c.i - 1; i >= 0; i--) { const e = H[i].find(x => x.from <= c.from + 1 && x.from >= c.from - 12); if (e) c.from = Math.min(c.from, e.from); } }
+    else if (H.length) s = H[H.length - 1];
+    const q = Recite.words(seekText()).map(Recite.norm).join(''), t = FT && q ? FT.places(q, true) : [];
+    let c = s.length && t.length ? (s.length === 1 && t.length === 1 ? (t[0].from < s[0].from && t[0].from > s[0].from - 80 ? t : s) : s.length === 1 ? s : t.length === 1 ? t : s.length < t.length ? s : t) : s.length ? s : t;
+    const out = new Map();
+    for (const x of c) {
+      let [sn, an, k] = F.words[x.from]; const nx = F.words[x.from + 1];
+      if (k && nx && x.to > x.from && !nx[2]) { [sn, an] = nx; k = 0; }   // (only the last word of the ayah before)
+      if (!out.has(sn + ':' + an)) out.set(sn + ':' + an, { sn, an, from: F.idx(sn, an, k), to: x.to, end: x.end });
+    }
+    return [...out.values()].map(x => ({ ...x, F }));
+  }
+  function seekTick() {
+    if (!seek) return;
+    const now = Date.now(), any = seek.said || seek.now || seek.snd;
+    const w = any && now - (seek.at || 0) > 250 ? (seek.at = now, seek.where = seekWhere()) : seek.where || [];
+    const key = w.length === 1 ? w[0].sn + ':' + w[0].an : '';
+    if (key !== (seek.sure && seek.sure.key)) { seek.sure = key ? { key, t: now } : null; seekShow(); }
+    if (seek.up) {                                           // let go: the last words are still on their way
+      const wait = now - seek.up;
+      if (wait < 700 || (!w.length && wait < 2600) || (w.length !== 1 && wait < 1600)) return;
+      return seekDone(w);
+    }
+    if (seek.latch && seek.sure && now - seek.sure.t > 700) return seekDone(w);
+    if (now - seek.t > (seek.latch ? 25000 : 90000)) seekDone(w);
+  }
+  function seekDone(w) {
+    const heard = seekText() || seek.snd || '';
+    addLog({ heard, result: `microphone button → ${w.length ? w.map(x => x.sn + ':' + x.an).join(', ') : 'no ayah found'}` });
+    seekEnd();
+    if (!w.length) return toastNote(heard ? 'I could not tell which ayah that is. Hold the microphone and recite a few more words.' : 'I didn\'t hear anything. Hold the microphone, recite an ayah, then let go.');
+    // the same words (or nearly) elsewhere: he chooses, each place with the ayah before and after it
+    let like = [], one = w.length === 1 ? w[0] : null;
+    if (one) { const F = one.F, e = one.to >= one.from && one.to - one.from < 40 ? one.to : one.from; like = F.alike(one.from, e).map(x => ({ sn: F.words[x.from][0], an: F.words[x.from][1] })); }
+    const all = new Map(); for (const x of [...w, ...like]) { const k = x.sn + ':' + x.an; if (!all.has(k)) all.set(k, x); }
+    // how much of it he has said already: the test goes on after that
+    const F = w[0].F, first = F.idx(w[0].sn, w[0].an), said = Math.max(0, Math.min(60, (w[0].end || w[0].to) + 1 - first));
+    if (all.size === 1) return openAyah(w[0].sn, w[0].an, said);
+    pickSaid = said;
+    showPick([...all.values()].slice(0, 60), one).catch(() => { if (one) openAyah(one.sn, one.an, said); else toastNote('Could not load the ayat. Check your connection and try again.'); });
+  }
+  /** the mutashabihat of what he recited, one card for each place: the ayah before, the ayah, the ayah after. The one he
+   *  recited comes first when it is clear (one); the rest in the order of the mushaf */
+  async function showPick(list, one) {
+    const id = x => idOf(x.sn, x.an); list.sort((a, b) => (b === one) - (a === one) || id(a) - id(b));
+    const su = {}; await Promise.all([...new Set(list.map(x => x.sn))].map(async sn => { su[sn] = await loadSurah(sn); }));
+    if (seek) return;
+    const dress = t => t.replace(/[\u0656\u0657\u065E]/g, c => TANWEEN[c]), say = a => `<bdi>${esc(a.d.map(dress).join(' '))}</bdi> <span class="n">${a.an}</span>`;
+    const side = (a, t) => `<div class="pk-s"><small>${t}</small>${a ? `<div class="pk-t">${say(a)}</div>` : `<div class="pk-e">${t === 'Before' ? 'The surah begins here' : 'The surah ends here'}</div>`}</div>`;
+    $('pickT').textContent = one ? 'Mutashabihat of this ayah' : `These words are in ${list.length} places`;
+    $('pickS').textContent = 'Tap the one you want to open.';
+    $('pickList').innerHTML = list.map(x => {
+      const A = su[x.sn], a = A[x.an - 1], pg = DIV.page.findIndex(r => id(x) >= r[0] && id(x) <= r[1]) + 1;
+      return `<button class="pk${x === one ? ' me' : ''}" data-a="${x.sn}:${x.an}"><div class="pk-h"><b>${esc(refName(x.sn, x.an))}</b><span>Safha ${pg}</span>${x === one ? '<em>What you recited</em>' : ''}</div>${side(A[x.an - 2], 'Before')}<div class="pk-a">${say(a)}</div>${side(A[x.an], 'After')}</button>`;
+    }).join('');
+    $('pickDlg').showModal(); $('pickList').scrollTop = 0;
+  }
+  /** an open test at the end of the pages loaded: the next ten, the same test */
+  async function runOn() {
+    const id = run.r[1] + 1, carry = run.carry.concat(recited()); if (id > 6236 || AP.busy) return render();
+    AP.busy = true; try { await startRun(...sa(id), 0, carry); } finally { AP.busy = false; }
+  }
+  function seekShow() {
+    if (!seek) return; const w = seek.where || [];
+    $('seekBox').hidden = false;
+    $('seekTitle').innerHTML = w.length === 1 ? `Found <b>${esc(refName(w[0].sn, w[0].an))}</b>${seek.latch || seek.up ? '' : ' — let go to open it'}`
+      : seek.up ? 'Looking for the ayah…' : seek.latch ? 'Listening. Recite any ayah…' : 'Recite any ayah, then let go…';
+    $('seekHeard').textContent = (seekText() || seek.snd || '').split(/\s+/).slice(-10).join(' ');
+  }
+  /** the ayah found (or its card tapped): it opens, and a new test begins there by itself — he just recites on, until Finish */
+  async function openAyah(sn, an, said) {
+    $('seekBox').hidden = true;
+    const old = mode === 'mic' && !kept && W.some(w => w.st !== 'p') ? keepResult() : '';
+    const name = `<b>${esc(refName(sn, an))}</b>`;
+    if (mode === 'self') await goTo(sn, an, 0); else if (!await startRun(sn, an, said || 0)) return;
+    found = S.findIndex(x => x.sn === sn && x.an === an); if (mode === 'self') pos = 0;
+    render();
+    if (mode === 'self') note(`${name} is open.`);
+    else if (listening) toastNote(`${old}${name} is open and your test has started. Recite on, and tap <b>Finish</b> when you are done.`);
   }
 
   // ---------- ahkam (tajweed), as Hamza's book teaches them, held against Husain bs's reading (recite.js: hukmOf, HUSAIN) ----------
@@ -859,7 +1046,7 @@
       addLog({ heard: modelText, result: `${wordName(st.wi)} stays marked — not stopped again${a > st.wi + 1 ? `, on to ${wordName(Math.min(a, passage.length - 1))}` : ''}` });
       return render();
     }
-    const g = st.kind !== 'ms' ? { said: 'unknown' } : Recite.confirm(T, st.wi, google);
+    const g = st.kind !== 'ms' || st.away ? { said: 'unknown' } : Recite.confirm(T, st.wi, google);
     if (g.said === 'said') {
       qt.accept(st.wi); mark(st.wi, 'ok'); pos = Math.max(pos, st.wi + 1);
       addLog({ heard: modelText, note: 'Google heard: ' + (googleDone + ' ' + googleNow).trim().split(/\s+/).slice(-12).join(' '), result: `Quran model: ${st.kind === 'ms' ? 'skipped' : 'wrong'} ${wordName(st.wi)}${st.heard ? ' (heard ' + st.heard + ')' : ''} — Google heard it right, not stopped` });
@@ -867,11 +1054,11 @@
     }
     qt.forget(st.wi);
     if (ph) loadFinder();
-    const m = ph ? mutashabih(st.wi, st.kind === 'ms' ? '' : st.said || st.heard, ph) : null;
+    const m = st.away ? $('mutaOn').checked ? st.away : null : ph ? mutashabih(st.wi, st.kind === 'ms' ? '' : st.said || st.heard, ph) : null;
     // (not over a longer skip: he is called back to that)
     // what he read right after it counts: his place moves on to there, the mistake stays marked (he can go back to it)
     let to = st.wi, gap = [];
-    if (r) for (let i = st.wi + 1, miss = 0; i < passage.length && miss <= 3; i++) {
+    if (r && r.status) for (let i = st.wi + 1, miss = 0; i < passage.length && miss <= 3; i++) {
       if (r.status[i] === 'ok' && !(r.edge || []).includes(i)) { to = i + 1; miss = 0; } else { miss++; }
     }
     for (let i = st.wi + 1; i < to; i++) if (r.status[i] !== 'ok') gap.push(i);
@@ -982,6 +1169,9 @@
       if (mode === 'self') st = W[i].st === 'wr' ? 'wr' : i < selfPtr ? 'ok' : 'p';
       if (st === 'p' && live && i >= live.a && i <= live.frontier) st = 'live';   // being recited right now
       if (st === 'p' && hints.has(i)) st = 'hint';
+      if (st === 'p' && found === passage[i][0]) st = 'found';
+      if (st === 'p' && run && i < run.a) st = 'cx';           // (before the test began)
+      // (opened with the microphone button: seen even when masked)
       if (W[i].st === 'ok') ok++; if (W[i].everWrong) wrong++; if (W[i].st === 'fixed') fixed++;   // a fixed mistake still counts as a mistake
       const c = 'w ' + st + (i === reach && (listening || mode === 'self') ? ' cur' : '') + (hkOf(i).length && st !== 'wr' && st !== 'ms' ? ' hk' : '');
       if (spans[i] && spans[i]._c !== c) { spans[i].className = c; spans[i]._c = c; }
@@ -991,9 +1181,12 @@
     if (Date.now() - picked > (listening ? 4000 : 1e9)) showSheet(sheetOf[eye]);
     const pct = W.length ? Math.round(100 * Math.min(reach, W.length) / W.length) : 0;
     const hk = W.reduce((n, _, i) => n + hkOf(i).length, 0);
-    $('stats').innerHTML = `<span>Progress <b>${pct}%</b></span><span>Correct <b>${ok}</b></span><span>Mistakes <b>${wrong}</b></span><span>Fixed <b>${fixed}</b></span>${hkSeen ? `<span>Ahkam right <b>${hkSeen - hk}/${hkSeen}</b></span>` : ''}`;
-    $('prog').firstElementChild.style.width = pct + '%';
+    const ayat = run && pos > run.a && passage.length ? passage[Math.min(pos, passage.length) - 1][0] - passage[run.a][0] + 1 + new Set(run.carry.map(x => x.ref)).size : 0;
+    if (run) for (const { w } of run.carry) { if (w.st === 'ok') ok++; if (w.everWrong) wrong++; if (w.st === 'fixed') fixed++; }
+    $('stats').innerHTML = `<span>${run ? `Ayat <b>${ayat}</b>` : `Progress <b>${pct}%</b>`}</span><span>Correct <b>${ok}</b></span><span>Mistakes <b>${wrong}</b></span><span>Fixed <b>${fixed}</b></span>${hkSeen ? `<span>Ahkam right <b>${hkSeen - hk}/${hkSeen}</b></span>` : ''}`;
+    $('prog').firstElementChild.style.width = run ? '0' : pct + '%';
     $('mushaf').classList.toggle('hide', $('hideT').checked);
+    $('seekBtn').hidden = !seekable(); $('seekBtn').classList.toggle('on', !!seek);
     if (listening && quranLive() && decided) $('heard').innerHTML = `<span>${decided}</span>`;
     else $('heard').textContent = listening && quranLive() ? modelHeard.split(/\s+/).slice(-12).join(' ')
       : listening && (heardFinal || interim) ? (heardFinal + ' ' + interim).trim().split(/\s+/).slice(-12).join(' ') : '';
@@ -1052,31 +1245,35 @@
     $('wdOk').style.display = (w.st === 'ok' && !hk) || w.st === 'p' ? 'none' : '';
     $('wordDlg').showModal();
   }
+  /** the words this result is about: the whole part — of an open test, those from where it began to where he is */
+  function recited() {
+    const out = []; for (let i = run ? run.a || 0 : 0; i < (run ? Math.min(pos + (W[pos] && W[pos].everWrong ? 1 : 0), W.length) : W.length); i++) out.push({ w: W[i], ref: refOf(i), name: wordName(i), hk: hkOf(i) });
+    return out;
+  }
   function finish() {
     stopListening();
     hideStop(); $('hkNote').className = '';
-    const c = { ok: 0, fixed: 0 }; W.forEach(w => { if (w.st in c) c[w.st]++; });
-    const mistakes = W.filter(w => w.everWrong).length, unread = W.filter(w => w.st === 'p').length;
-    $('sRange').textContent = unitLabel;
-    $('sBig').innerHTML = `<div><b>${c.ok}</b>Correct</div><div><b>${mistakes}</b>Mistakes</div><div><b>${c.fixed}</b>Fixed</div><div><b>${unread}</b>Not read</div>`;
-    const byAyah = new Map();
-    W.forEach((w, i) => {
-      if (!w.everWrong) return;
-      const a = refOf(i); if (!byAyah.has(a)) byAyah.set(a, []);
-      byAyah.get(a).push(`<div class="rvW"><span class="qw">${esc(wordName(i))}</span> <small>${w.mk ? 'makharij (letters)' + (w.st === 'fixed' ? ', fixed' : '') : w.st === 'fixed' ? 'fixed after correction' : w.st === 'ms' ? 'skipped' : 'mistake'}${w.heard ? ' (said <bdi class="ar">' + esc(w.heard) + '</bdi>)' : ''}</small></div>`);
-    });
-    const hkBy = new Map();
-    W.forEach((w, i) => { for (const h of hkOf(i)) { const a = refOf(i), s = hukmSay(h); if (!hkBy.has(a)) hkBy.set(a, []); hkBy.get(a).push(`<div class="rvW"><span class="qw">${esc(wordName(i))}</span> <small>${esc(s.name)}: ${esc(s.what)}</small></div>`); } });
+    const R = (run ? run.carry : []).concat(recited()), c = { ok: 0, fixed: 0 }; R.forEach(({ w }) => { if (w.st in c) c[w.st]++; });
+    if (run && !R.length) return toastNote('Nothing recited yet in this test.');
+    const mistakes = R.filter(x => x.w.everWrong).length, unread = R.filter(x => x.w.st === 'p').length, seen = R.reduce((n, x) => n + (x.w.hk || []).length, 0);
+    $('sRange').textContent = run ? `From ${refName(run.sn, run.an)} to ${R[R.length - 1].ref}` : unitLabel;
+    $('sBig').innerHTML = `<div><b>${c.ok}</b>Correct</div><div><b>${mistakes}</b>Mistakes</div><div><b>${c.fixed}</b>Fixed</div><div><b>${run ? new Set(R.map(x => x.ref)).size : unread}</b>${run ? 'Ayat' : 'Not read'}</div>`;
+    const byAyah = new Map(), hkBy = new Map(), put = (m, a, t) => { if (!m.has(a)) m.set(a, []); m.get(a).push(t); };
+    for (const { w, ref, name, hk } of R) {
+      if (w.everWrong) put(byAyah, ref, `<div class="rvW"><span class="qw">${esc(name)}</span> <small>${w.mk ? 'makharij (letters)' + (w.st === 'fixed' ? ', fixed' : '') : w.st === 'fixed' ? 'fixed after correction' : w.st === 'ms' ? 'skipped' : 'mistake'}${w.heard ? ' (said <bdi class="ar">' + esc(w.heard) + '</bdi>)' : ''}</small></div>`);
+      for (const h of hk) { const x = hukmSay(h); put(hkBy, ref, `<div class="rvW"><span class="qw">${esc(name)}</span> <small>${esc(x.name)}: ${esc(x.what)}</small></div>`); }
+    }
     const list = m => [...m].map(([a, l]) => `<div class="rvA"><b>Ayah ${a}</b><div>${l.join('')}</div></div>`).join('');
-    $('sRev').innerHTML = (byAyah.size ? '<h3>Revise</h3>' + list(byAyah) : `<b>${unread < W.length ? 'MashaAllah — no mistakes.' : 'Nothing recited yet.'}</b>`)
-      + (hkSeen ? `<h3>Ahkam — ${hkBy.size ? 'against Husain bs\'s reading' : `all ${hkSeen} like Husain bs`}</h3>` + list(hkBy) : '');
+    $('sRev').innerHTML = (byAyah.size ? '<h3>Revise</h3>' + list(byAyah) : `<b>${unread < R.length ? 'MashaAllah — no mistakes.' : 'Nothing recited yet.'}</b>`)
+      + (seen ? `<h3>Ahkam — ${hkBy.size ? 'against Husain bs\'s reading' : `all ${seen} like Husain bs`}</h3>` + list(hkBy) : '');
     keepResult();
     $('sumDlg').showModal();
   }
   /** this part's result, kept in "Past tasmi sessions" → a line about it */
   function keepResult() {
-    const ok = W.filter(w => w.st === 'ok').length, m = W.filter(w => w.everWrong).length, hist = lsGet('emuhaffiz.hist', []);
-    hist.unshift({ d: new Date().toISOString().slice(0, 16).replace('T', ' '), label: unitLabel, ok, m });
+    kept = true;
+    const R = (run ? run.carry : []).concat(recited()), ok = R.filter(x => x.w.st === 'ok').length, m = R.filter(x => x.w.everWrong).length, hist = lsGet('emuhaffiz.hist', []);
+    hist.unshift({ d: new Date().toISOString().slice(0, 16).replace('T', ' '), label: run ? unitLabel.split(' · ')[0] : unitLabel, ok, m });
     lsSet('emuhaffiz.hist', hist.slice(0, 40)); showHist();
     return `<b>${esc(unitLabel.split(' · ')[0])}</b>: ${m ? m + (m > 1 ? ' mistakes' : ' mistake') : 'no mistakes'}. `;
   }
@@ -1095,6 +1292,7 @@
       return render();
     }
     const now = Date.now(); if (now - (mainTap || 0) < 350) return; mainTap = now;   // a double tap
+    if (seek) seekEnd();
     if (listening || wantListen) stopListening(); else startListening();
   });
   $('hintBtn').addEventListener('click', () => {
@@ -1102,6 +1300,18 @@
     let i = pos; while (hints.has(i) && i < W.length) i++;
     if (i < W.length) { hints.add(i); render(); }
   });
+  // hold = listen while it is held; a short tap (or the browser's question for the microphone) = until found, or tapped again
+  let held = false;
+  const seekDown = () => { if (seek) return seekEnd(); held = true; seekStart(); };
+  const seekUp = () => { if (!held) return; held = false; if (!seek) return; if (Date.now() - seek.t < 450 || (seek.ask && !seek.said && !seek.now && !seek.snd)) { seek.latch = true; seek.t = Date.now(); } else seek.up = Date.now(); seekShow(); };
+  $('seekBtn').addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); $('seekBtn').focus({ preventScroll: true }); try { $('seekBtn').setPointerCapture(e.pointerId); } catch (x) {} seekDown(); });
+  ['pointerup', 'pointercancel'].forEach(t => $('seekBtn').addEventListener(t, seekUp));
+  $('seekBtn').addEventListener('contextmenu', e => e.preventDefault());
+  $('seekBtn').addEventListener('keydown', e => { if (e.key !== ' ' && e.key !== 'Enter') return; e.preventDefault(); if (!e.repeat) seekDown(); });
+  $('seekBtn').addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); seekUp(); } });
+  $('seekBtn').addEventListener('blur', seekUp);
+  $('pickList').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) { $('pickDlg').close(); openAyah(...b.dataset.a.split(':').map(Number), pickSaid); } });
+  $('seekX').addEventListener('click', () => { if (seek) seekEnd(); $('seekBox').hidden = true; });
   $('doneBtn').addEventListener('click', finish);
   $('scGo').addEventListener('click', () => { hideStop(); if (!wantListen && mode === 'mic') startListening(); });
   $('scAgain').addEventListener('click', () => { if (stop) say(stop.i, true, stop.kind === 'hk'); });
@@ -1121,7 +1331,7 @@
   showLehja();
   $('wdClose').addEventListener('click', () => $('wordDlg').close());
   $('sClose').addEventListener('click', () => $('sumDlg').close());
-  $('sAgain').addEventListener('click', () => { $('sumDlg').close(); reset(); setMain(); });
+  $('sAgain').addEventListener('click', () => { $('sumDlg').close(); if (run) run.carry = []; reset(); setMain(); });
   $('modeSeg').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     stopListening();
@@ -1214,6 +1424,6 @@
       if (why) note(`Husain bs's voice can't be played: ${esc(why)}. The computer's voice is used instead.`);
     });
     if (TEST) window.__app = { get pos() { return pos; }, get W() { return W; }, get passage() { return passage; }, get S() { return S; },
-      get T() { return T; }, get stop() { return stop; }, get listening() { return listening; }, hukm: l => { ahkam(l); render(); } };
+      get T() { return T; }, get stop() { return stop; }, get listening() { return listening; }, setPos: n => { pos = n; if (run) run.land = null; hideStop(); render(); }, hukm: l => { ahkam(l); render(); } };
   })();
 })();

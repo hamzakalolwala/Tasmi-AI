@@ -56,6 +56,7 @@ async function open(set) {
   if (set) await choose(page, set);
   await page.evaluate(() => {
     window.sp = (a, b) => __app.passage.slice(a, b).flatMap(([ai, k]) => [].concat(__app.S[ai].i[k])).join(' ');
+    window.here = i => { const a = __app.S[__app.passage[i ?? __app.pos][0]]; return a.sn + ':' + a.an; };
     window.wi = (sn, an, k = 0) => __app.passage.findIndex(([ai, w]) => __app.S[ai].sn === sn && __app.S[ai].an === an && w === k);
   });
   return page;
@@ -238,6 +239,22 @@ test("mushaf lines: safha 562 is laid out in the printed page's lines; switching
   await p.close();
 });
 
+test('ayah to ayah: the whole printed pages stay; only the chosen ayat are masked; the page turns by itself, and it ends at the ayah chosen', async () => {
+  const p = await open({ unit: 'range', surah: 2, from: 20, to: 28 });
+  const look = () => p.evaluate(() => { const sh = document.querySelector('.sheet.on'), L = [...sh.querySelectorAll('.ln')];
+    return { sheets: document.querySelectorAll('.sheet').length, page: sh.dataset.page, lines: L.length, over: L.filter(l => l.scrollWidth > l.clientWidth + 1).length,
+      plain: sh.querySelectorAll('.cx').length, masked: [...sh.querySelectorAll('.w.p')].every(w => getComputedStyle(w.firstChild).opacity === '0'), seen: [...sh.querySelectorAll('.cx')].every(w => getComputedStyle(w.firstChild).opacity === '1'),
+      n: __app.S.length, words: __app.passage.length, w: document.querySelectorAll('.w').length }; });
+  const all = await p.evaluate(async () => { const a = await (await fetch('words/2.json')).json(), n = (f, t) => a.slice(f - 1, t).reduce((x, y) => x + y.d.length, 0); return [n(17, 19), n(29, 29), n(20, 28)]; });
+  let r = await look();
+  assert.deepStrictEqual([r.sheets, r.page, r.lines, r.over, r.plain, r.masked, r.seen, r.n, r.words, r.w], [2, '4', 15, 0, all[0], true, true, 9, all[2], all[2]], JSON.stringify(r));
+  await withMac(p); const a = await live(p, windowsOf(timed(2, 20, 25)), 15, true); assert.deepStrictEqual(a.wrong, []);
+  r = await look(); assert.deepStrictEqual([r.page, r.lines, r.plain], ['5', 15, all[1]], JSON.stringify(r));
+  // the end: it stops there, also when he recites on
+  const b = await live(p, windowsOf(timed(2, 26, 30)), 15, true); assert.deepStrictEqual([b.wrong, b.pos], [[], all[2]]); assert.match(b.desc, /2:20.*2:28/);
+  assert.deepStrictEqual(p.errs, []); await p.close();
+});
+
 test('one ayah, and Next / Previous through ayat, pages and ruba', async () => {
   const p = await open();
   await choose(p, { unit: 'ayah', surah: 2, ayah: 255 });
@@ -389,9 +406,9 @@ test('screen off / tab hidden: listening pauses and carries on when the page is 
 });
 test('a surah that fails to load shows a message instead of breaking', async () => {
   const p = await open({ unit: 'range', surah: 112, from: 1, to: 4 });
-  await p.route('**/words/113.json*', r => r.abort());
+  await p.route('**/words/36.json*', r => r.abort());
   const r = await p.evaluate(async () => {
-    const s = document.getElementById('surah'); s.value = 113; s.dispatchEvent(new Event('change'));
+    const s = document.getElementById('surah'); s.value = 36; s.dispatchEvent(new Event('change'));
     await new Promise(r => setTimeout(r, 3500));
     return { note: document.getElementById('note').textContent, sn: __app.S[0].sn, desc: document.getElementById('unitDesc').textContent };
   });
@@ -637,6 +654,77 @@ test('auto page: the end of safha 3, then he goes on with 2:17 → safha 4 by it
   assert.deepStrictEqual([r.first, r.listening], [[2, 17], true], JSON.stringify({ ...r, ok: 0 }));
   assert.match(r.desc, /Safha 4/); assert.ok(r.pos > 8 && r.wrong.length === 0, JSON.stringify([r.pos, r.wrong]));
   await p.close();
+});
+
+/** pieces of recitation one after the other: each [timed, from word, to word] */
+const joined = parts => { let at = 0; const out = []; for (const [tl, a, b] of parts) { const st = tl[2].find(u => u[0] >= (a || 0))[1], e = b == null ? null : tl[2].find(u => u[0] >= b), end = e ? e[1] : tl[1] - 40; for (const [c, t] of tl[0]) if (t >= st && t < end) out.push([c, t - st + at]); at += end - st; } return [out, at + 40]; };
+
+test('during a tasmi the page never leaves its part: into 3:10, or a whole other surah — told as a mistake; the part is finished first', async () => {
+  const p = await open({ unit: 'page', page: 3 }); await withMac(p);
+  const n = tl => tl[2].length && tl;
+  // 2:6 up to "kafaru", then on as in 3:10–11 (15 s), and then all of surah 78's start
+  const a = await live(p, windowsOf(joined([[n(timed(2, 6, 6)), 0, 3], [timed(3, 10, 11), 3], [timed(78, 1, 9), 0]])), 35, true);
+  assert.deepStrictEqual(a.first, [2, 6], JSON.stringify(a)); assert.ok(a.wrong.length === 1 && a.wrong[0] === 3 && a.stop === 3, JSON.stringify(a)); assert.match(a.title, /Mutashabihat/); assert.match(a.muta, /3:1[01]/); assert.match(a.desc, /Safha 3/);
+  // paused in between and gone on with: the same
+  const b = await live(p, windowsOf(timed(36, 1, 8)), 35, true); assert.deepStrictEqual(b.first, [2, 6], JSON.stringify(b));
+  // he comes back to the word: on with the part, as if nothing had happened
+  const d = await live(p, windowsOf(fromWord(timed(2, 6, 7), 3)), 35, true); assert.ok(d.pos >= 10 && d.stop === null && d.wrong.length === 1, JSON.stringify(d));
+  // finished — and then something else altogether: the page still doesn't jump by itself (the microphone button is for that)
+  await p.evaluate(() => { __app.setPos(__app.passage.length); });
+  const c = await live(p, windowsOf(timed(36, 1, 8)), 35, true); assert.deepStrictEqual(c.first, [2, 6], JSON.stringify(c));
+  assert.ok(await p.isVisible('#seekBtn'), 'finished: the button is back'); assert.deepStrictEqual(p.errs, []); await p.close();
+});
+
+test('the microphone button (Quran model): hold, recite, let go → that ayah opens and is shown; tasmi starts from it; no button during a tasmi', async () => {
+  const p = await open({ unit: 'page', page: 3 });
+  await p.evaluate(() => { window.__live = []; window.TasmiMac = { setLive(x) { __live.push(x); }, pause() {}, voice: () => null, modelState: () => 'on' }; });
+  const hold = async wins => {
+    const b = await p.locator('#seekBtn').boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down(); await p.waitForTimeout(700);
+    await live(p, wins, 60, true); const box = await p.textContent('#seekTitle'); await p.mouse.up(); await p.waitForFunction(() => seekBox.hidden, null, { timeout: 5000 }); await p.waitForTimeout(500); return box;
+  };
+  assert.match(await hold(windowsOf(timed(36, 20, 21))), /Found.*36:20.*let go/);
+  const r = await p.evaluate(() => ({ at: here(), shown: document.querySelectorAll('.w.found').length, n: __app.S.find(a => a.sn === 36 && a.an === 20).d.length, note: note.textContent, listening: __app.listening, live: __live.at(-1), desc: unitDesc.textContent }));
+  assert.deepStrictEqual([r.at, r.shown, r.listening, r.live], ['36:20', r.n, true, true], JSON.stringify(r)); assert.match(r.note, /36:20 is open and your test has started/); assert.match(r.desc, /From.*36:20.*Finish/);
+  // he goes on from 36:22 (he has said 20 and 21 already): the test begins there, a mistake is caught, and Finish gives its result
+  const u = await live(p, windowsOf(timed(36, 22, 24)), 40, true); assert.deepStrictEqual([u.wrong, await p.evaluate(() => here())], [[], '36:25'], JSON.stringify(u)); assert.ok(!(await p.isVisible('#seekBtn')), 'no button during a test');
+  await p.click('#doneBtn'); const res = await p.evaluate(() => [sRange.textContent, sBig.textContent, sRev.textContent]); assert.match(res[0], /From .*36:20 to .*36:24/); assert.match(res[1], /0Mistakes.*3Ayat/); await p.evaluate(() => sumDlg.close());
+  // the same words in several ayat: a card for each, with the ayah before and after; he chooses
+  await hold(windowsOf(timed(54, 17, 17))); await p.waitForSelector('#pickDlg[open]');
+  const cards = await p.evaluate(() => [...document.querySelectorAll('.pk')].map(c => [c.dataset.a, c.querySelectorAll('.pk-t').length, c.querySelector('.pk-t .n').textContent, c.querySelector('.pk-a .n').textContent]));
+  assert.deepStrictEqual(cards, [['54:17', 2, '16', '17'], ['54:22', 2, '21', '22'], ['54:32', 2, '31', '32'], ['54:40', 2, '39', '40']]);
+  await p.click('.pk[data-a="54:32"]'); await p.waitForFunction(() => /54:32 is open/.test(note.textContent)); assert.ok(!(await p.evaluate(() => pickDlg.open)));
+  // a card tapped: the test starts there. He begins that ayah again, and slips in the next one
+  const m = await live(p, windowsOf(timed(54, 32, 34, { 7: () => 'كَفَرَت' })), 40); assert.deepStrictEqual(m.wrong.length, 1, JSON.stringify(m)); assert.strictEqual(await p.evaluate(() => here(__app.stop.i)), '54:33');
+  await p.click('#doneBtn'); assert.match(await p.textContent('#sBig'), /1Mistakes/); await p.evaluate(() => sumDlg.close());
+  // all 31 of Ar-Rahman
+  await hold(windowsOf(timed(55, 13, 13))); await p.waitForSelector('#pickDlg[open]'); assert.strictEqual(await p.locator('.pk').count(), 31); await p.keyboard.press('Escape');
+  // over the end of the pages loaded (ten): the same test goes on, and the result has it all
+  await hold(windowsOf(timed(78, 1, 3))); await p.evaluate(() => { __app.setPos(__app.passage.length - __app.S.at(-1).d.length); }); const last = await p.evaluate(() => { const a = __app.S.at(-1); return [a.sn, a.an, a.d.length]; });
+  const nx = await p.evaluate(async ([sn, an]) => { const n = (await (await fetch(`words/${sn}.json`)).json()).length; return an < n ? [sn, an + 1] : [sn + 1, 1]; }, last);
+  const e = await live(p, windowsOf(joined([[timed(last[0], last[1], last[1]), 0], [timed(nx[0], nx[1], nx[1] + 2), 0]])), 60, true);
+  assert.deepStrictEqual(e.first[0], nx[0], JSON.stringify([last, nx, e])); assert.ok(e.pos > 3 && e.listening, JSON.stringify(e)); await p.click('#doneBtn'); assert.match(await p.textContent('#sRange'), /From .*78:1 to/);
+  assert.deepStrictEqual(p.errs, []); await p.close();
+});
+
+test('the microphone button on the website (Google only): hold or tap, Ayat al-Kursi opens; nothing heard → it says so', async () => {
+  const p = await open({ unit: 'page', page: 3 }); await p.context().grantPermissions(['microphone']);
+  const kursi = await p.evaluate(() => fetch('words/2.json').then(r => r.json()).then(d => d[254].i.slice(0, 9).flat().join(' ')));
+  const first = () => p.evaluate(() => here());
+  const press = async ms => { const b = await p.locator('#seekBtn').boundingBox(); await p.mouse.move(b.x + 9, b.y + 9); await p.mouse.down(); await p.waitForTimeout(ms); };
+  await press(600); await p.evaluate(t => recite('اعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم ' + t, { final: false }), kursi); await p.mouse.up();
+  await p.waitForFunction(() => /is open/.test(note.textContent), null, { timeout: 6000 }); assert.strictEqual(await first(), '2:255');
+  // he goes on in the same ayah, and leaves out words: the test catches it; Finish
+  const W255 = await p.evaluate(() => __app.S.find(a => a.sn === 2 && a.an === 255).i); await p.evaluate(t => recite(t), W255.slice(9, 20).flat().join(' '));
+  assert.ok(await p.evaluate(() => __app.pos === wi(2, 255, 20) && !__app.W.some(w => w.everWrong)), await p.evaluate(() => JSON.stringify([here(), __app.pos, wi(2, 255), __app.W.findIndex(w => w.everWrong)])));
+  await p.evaluate(t => recite(t), W255.slice(23, 32).flat().join(' ')); assert.strictEqual(await p.evaluate(() => __app.stop && __app.stop.i - wi(2, 255)), 20);
+  await p.click('#doneBtn'); assert.match(await p.textContent('#sBig'), /1Mistakes/); await p.evaluate(() => sumDlg.close());
+  // a tap: it listens until it is sure
+  await press(60); await p.mouse.up(); await p.waitForTimeout(200); assert.match(await p.textContent('#seekTitle'), /Listening/);
+  await p.evaluate(() => recite('قل هو الله احد الله الصمد', { final: false })); await p.waitForFunction(() => /112:1 is open and your test/.test(note.textContent), null, { timeout: 6000 }); assert.strictEqual(await first(), '112:1'); assert.ok(await p.isVisible('#seekBtn'), 'nothing recited yet: he can look for another one');
+  await press(700); await p.mouse.up(); await p.waitForFunction(() => /didn.t hear/.test(note.textContent), null, { timeout: 6000 }); assert.strictEqual(await first(), '112:1');
+  // the keyboard: hold space
+  await p.focus('#seekBtn'); await p.keyboard.down(' '); await p.waitForTimeout(600); await p.evaluate(() => recite('الم نشرح لك صدرك ووضعنا عنك وزرك', { final: false })); await p.keyboard.up(' ');
+  await p.waitForFunction(() => /94:1 is open/.test(note.textContent), null, { timeout: 6000 }); assert.deepStrictEqual(p.errs, []); await p.close();
 });
 
 test('auto page: switched off, the page stays', async () => {
