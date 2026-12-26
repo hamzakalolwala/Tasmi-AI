@@ -1155,10 +1155,10 @@
   // ---------- where in the Quran is he? (auto page, mutashabihat) ----------
   /** quran: site/find.json (per surah, per ayah: the sounds of its words, separated by spaces). Letters that sound alike
    *  are one here: it is about which words, not how they are said. */
-  function finder(quran) {
+  function finder(quran, plain) {                          // plain: letters (site/text.json), not sounds (find.json)
     const words = [], at = [], first = [];                  // every word [sn, an, k]; where its sounds start; first word of each surah's ayat
     let text = '';
-    quran.forEach((su, s) => su.forEach((a, x) => { (first[s] = first[s] || []).push(words.length); a.split(' ').forEach((w, k) => { words.push([s + 1, x + 1, k]); at.push(text.length); text += phFold(w); }); }));
+    quran.forEach((su, s) => su.forEach((a, x) => { (first[s] = first[s] || []).push(words.length); a.split(' ').forEach((w, k) => { words.push([s + 1, x + 1, k]); at.push(text.length); text += plain ? w : phFold(w); }); }));
     at.push(text.length);
     const wordAt = p => { let lo = 0, hi = words.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (at[m] <= p) lo = m; else hi = m - 1; } return lo; };
     const idx = (sn, an, k) => first[sn - 1][an - 1] + (k || 0);
@@ -1179,22 +1179,38 @@
       return { err: prev[e], from: a + ps[e], to: a + e };
     }
     /** the places these sounds come from, best first: [{err (share of the sounds), from, to (word numbers)}] */
-    function locate(h, max) {
-      h = phFold(phNorm(h)); const N = h.length; if (N < 10) return [];
-      const Gm = 7, votes = new Map();
+    function locate(h, max, most) {
+      if (!plain) h = phFold(phNorm(h)); const N = h.length; if (N < (plain ? 8 : 10)) return [];
+      const Gm = plain ? 5 : 7, votes = new Map();
       for (let i = 0; i + Gm <= N; i += 2) {
         const g = h.slice(i, i + Gm); let n = 0;
         for (let p = text.indexOf(g); p >= 0 && n < 400; p = text.indexOf(g, p + 1), n++) { const d = Math.round((p - i) / 5); votes.set(d, (votes.get(d) || 0) + 1); }
       }
-      const sum = [...votes].map(([d, v]) => [d, v + (votes.get(d + 1) || 0) + (votes.get(d - 1) || 0)]).sort((x, y) => y[1] - x[1]).slice(0, 40);
+      const sum = [...votes].map(([d, v]) => [d, v + (votes.get(d + 1) || 0) + (votes.get(d - 1) || 0)]).sort((x, y) => y[1] - x[1]).slice(0, most ? 3 * most : 40);
       const out = [];
       for (const [d] of sum) {
         const p = d * 5; if (out.some(o => Math.abs(o.p - p) < 25)) continue;
         const r = inside(h, Math.max(0, p - 14), Math.min(text.length, p + N + 14));
         if (r.err / N <= (max || 0.2)) out.push({ p, err: r.err / N, from: wordAt(r.from), to: wordAt(Math.max(r.from, r.to - 1)), a: r.from, b: r.to });
-        if (out.length >= 12) break;
+        if (out.length >= (most || 12)) break;
       }
       return out.sort((x, y) => x.err - y.err);
+    }
+    /** the places these letters / sounds can only be, or can as well be — the most of them that fits anywhere: all, then less.
+     *  fromStart: h is all he said (its start counts), else the last seconds of it */
+    function places(h, fromStart) {
+      if (!plain) h = phFold(phNorm(h));
+      const seen = new Set();
+      for (const t of fromStart ? [h.slice(0, 110), h.slice(0, 45), h.slice(-45), h.slice(-28), h.slice(-16)] : [h, h.slice(-48), h.slice(-36), h.slice(-26), h.slice(-18)]) {
+        if (seen.has(t)) continue; seen.add(t);
+        const hits = locate(t, 0.22, 60); if (hits.length) return hits.filter(x => x.err <= hits[0].err + 0.04);
+      }
+      return [];
+    }
+    /** the mutashabihat of words w0…w1: every place in the Quran with the same words, or nearly (1 letter in 6): [{from, to, err}] */
+    function alike(w0, w1) {
+      const h = text.slice(at[w0], at[w1 + 1]); if (h.length < 10 || h.length > 130) return [];
+      return locate(h, 0.17, 60).filter(x => x.to < w0 || x.from > w1);
     }
     const sounds = (w0, w1) => text.slice(at[Math.max(0, w0)], at[Math.min(words.length, w1)]);
     /** he should say word w and said `heard` instead: the ayat where the same words before it are followed by what he
@@ -1221,7 +1237,7 @@
       }
       return out.sort((a, b) => b.same - a.same || a.far - b.far);
     }
-    return { locate, similar, words, idx, sounds, inside, at, get text() { return text; } };
+    return { locate, places, alike, similar, words, idx, sounds, inside, at, get text() { return text; } };
   }
   const API = { PACE, GOP, finder, phLoose, phFold, HUSAIN, hukmOf, phLp, phNormIdx, phViterbi, phNorm, phUnits, phWords, trackPh, phWithoutPreamble, consistent, unloop, norm, same, sameSound, sameSpelling, words, prep, tokens, confirm, track, tracker, align, assess, decide, isPreamble, preambleLength, withoutPreamble, lev };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Recite = API;
