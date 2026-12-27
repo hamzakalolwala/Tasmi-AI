@@ -72,12 +72,13 @@ select{-webkit-appearance:none;appearance:none;text-overflow:ellipsis;padding-ri
 .listening.google #status{color:#5b3a06;background:var(--amber2);border-color:#ecd2a0}.listening.google #status::before{background:#c98a1b}
 .appOnly{display:none}
 .native .appOnly,.mac .appOnly{display:flex}
-.native .checks,.mac .checks,.native details.appOnly{display:block}
-.mac #serverBox{display:none}
+.native .checks,.mac .checks{display:block}
+.mac:not(.remote) #serverBox{display:none}
 summary{cursor:pointer;min-height:42px;display:flex;align-items:center;gap:8px;list-style:none;color:var(--ink);font-size:14px;font-weight:500}
 summary::-webkit-details-marker{display:none}
 summary::before{content:"";flex:none;width:7px;height:7px;border:solid var(--mute);border-width:0 1.8px 1.8px 0;transform:rotate(-45deg);transition:transform .15s;margin:0 3px 0 2px}
 details[open]>summary::before{transform:rotate(45deg)}
+#serverErr{margin:2px 0 10px;padding:9px 12px;border-radius:10px;background:var(--red2);color:var(--red);font-size:14px;line-height:1.45}
 details.server{margin-top:8px;border-top:1px solid var(--line);font-size:14px}
 .srv{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;margin:2px 0 8px}
 .srv label:first-child{grid-column:1/-1}
@@ -264,10 +265,17 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
     <div class="tools"><div class="sub" id="status">Loading…</div><button class="btn sm mask" id="maskBtn" role="switch" aria-checked="true" title="Mask the ayat (M)">Mask<i></i></button><button class="btn sm ic" id="setBtn" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button></div>
   </header>
   <div id="gOnly" hidden>
+    <div id="gWeb">
     <b>Google is listening on this page, not the Quran model.</b>
-    <p>It gets more words wrong, and there is no makharij, harakat, ahkam or Husain bs's voice here. On the Mac mini, use the Mac page.</p>
-    <div class="row"><a class="btn sm" href="http://localhost:8765/">Open the Mac page</a><button class="btn sm" id="gCopy">Copy the Terminal line</button></div>
+    <p>It gets more words wrong, and there is no makharij, harakat, ahkam or Husain bs's voice here. On the Mac mini, open the Mac page. On another computer, connect to the Mac mini.</p>
+    <div class="row"><a class="btn sm" href="http://localhost:8765/">Open the Mac page</a><button class="btn sm" id="gConnect">Connect to the Mac mini</button><button class="btn sm" id="gCopy">Copy the Terminal line</button></div>
     <p class="sub">If it doesn't open: paste the line into Terminal first, and leave Terminal open.</p>
+    </div>
+    <div id="gPlain" hidden>
+    <b>Chrome never allows the microphone on this address.</b>
+    <p>Open the website instead. It has the microphone, and connects to this same Mac mini. It asks for the token the Mac mini shows in Terminal.</p>
+    <div class="row"><a class="btn sm" id="gSite">Open the website</a></div>
+    </div>
   </div>
   <main id="mushaf"></main>
 </div>
@@ -313,13 +321,15 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
     </div>
   </div>
   <div class="lehja" id="lehja" hidden><span id="lehjaTxt"></span><button class="btn sm" id="lehjaClear">Forget</button></div>
-  <details class="appOnly server" id="serverBox"><summary>Mac server <span id="serverState"></span></summary>
+  <details class="server" id="serverBox"><summary>Mac server <span id="serverState"></span></summary>
     <div class="srv">
       <label>Address<input id="serverUrl" placeholder="http://192.168.1.20:8765" inputmode="url" autocomplete="off"></label>
       <label>Token<input id="serverToken" class="n" autocomplete="off"></label>
       <button class="btn sm" id="serverTest">Test</button>
     </div>
-    <div class="sub" style="text-align:left">Leave empty to use the phone's own model. Start the server on the Mac: see server/README.md.</div>
+    <div id="serverErr" role="alert" hidden></div>
+    <div id="serverWeb" class="sub" style="text-align:left" hidden>The Quran model on your Mac mini listens for this computer, on the same Wi-Fi. On the Mac mini, paste this line into Terminal. It shows a link: open it here in Chrome and click Allow. <button class="btn sm" id="sCopy" style="display:block;margin-top:8px">Copy the Terminal line</button></div>
+    <div class="sub" id="serverHelp" style="text-align:left">Leave empty to use the phone's own model. Start the server on the Mac: see server/README.md.</div>
   </details>
   <div class="lbl">Colours</div>
   <div class="legend">
@@ -398,10 +408,10 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
   </div>
 </div></dialog>
 
-<script src="native.js?v=46"></script>
-<script src="mac.js?v=46"></script>
-<script src="recite.js?v=46"></script>
-<script>window.TASMI_V = "46";</script>
-<script src="app.js?v=46"></script>
+<script src="native.js?v=47"></script>
+<script src="mac.js?v=47"></script>
+<script src="recite.js?v=47"></script>
+<script>window.TASMI_V = "47";</script>
+<script src="app.js?v=47"></script>
 </body>
 </html>

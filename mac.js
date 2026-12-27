@@ -2,11 +2,15 @@
  * (http://localhost:8765). Then the Quran model listens on the computer itself, through its own microphone — no phone.
  * The page records the mic at 16 kHz, and back to back sends what is new to the server, which keeps the last 8 s and
  * answers with what the model heard; that goes to app.js as the same "window" events the Android app sends.
- * Google (the browser's speech recognition) still listens alongside, as on the website. Elsewhere this file does nothing. */
+ * Google (the browser's speech recognition) still listens alongside, as on the website.
+ * On the website (any computer): the same, with the server on another computer of the same Wi-Fi — its address and token from
+ * Settings → "Mac server", or from the link the server prints with --share (#mac=…&key=…). The website is https, so Chrome
+ * gives it the microphone; it lets such a page reach http://192.168.… or http://name.local once the reciter clicks Allow. */
 (function () {
   'use strict';
   if (window.TasmiNative) return;                                   // the Android app has its own
-  if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && !/[?&]mac=1/.test(location.search)) return;
+  const here = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && !/[?&]mac=0/.test(location.search) || /[?&]mac=1/.test(location.search);
+  let base = '', key = '';                                           // the server on another computer: its address, its token
 
   const RATE = 16000, RING = RATE * 16;
   const ring = new Float32Array(RING);
@@ -20,12 +24,61 @@
     if (n >= 4) throw e;
     return new Promise(res => setTimeout(res, 400 * 2 ** n)).then(() => ask(n + 1));
   });
-  window.__macTried = ask(0).then(h => {
+  const use = h => {
     if (!h || !h.ok) return;
     ready = true; model = h.model; device = h.device; voiceN = h.voice || 0; voiceWhy = h.voiceError || '';
     document.documentElement.classList.add('mac');
     window.TasmiMac = api;                                         // only now: a plain web server on localhost is not one
-  }).catch(() => {});
+  };
+
+  // ---------- a server on another computer ----------
+  const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem('tasmi.' + k)) || ''; localStorage.setItem('tasmi.' + k, JSON.stringify(v)); } catch (e) { return ''; } };
+  /** "192.168.1.5:8765 mini.local" → full addresses */
+  const addresses = s => String(s || '').split(/[\s,]+/).filter(Boolean).map(a => {
+    try { const u = new URL(/^https?:\/\//.test(a) ? a : 'http://' + a); if (u.protocol === 'http:' && !u.port) u.port = 8765; return u; } catch (e) { return null; }
+  }).filter(Boolean);
+  /** at home: the only addresses Chrome lets an https page reach over http */
+  const atHome = u => /^(localhost|\[::1\]|127\.[\d.]+|10\.[\d.]+|192\.168\.[\d.]+|172\.(1[6-9]|2\d|3[01])\.[\d.]+|169\.254\.[\d.]+|[\w-]+\.local)$/i.test(u.hostname);
+  /** has he allowed this page to reach devices on his network? granted / denied / prompt / '' (a browser that doesn't ask) */
+  async function allowed() {
+    for (const name of ['local-network', 'local-network-access']) try { return (await navigator.permissions.query({ name })).state; } catch (e) { /* (named differently in older versions) */ }
+    return '';
+  }
+  /** connect to it: {ok, model, device, ms} or {ok: false, error} (error: a sentence for him) */
+  async function connect(list, token) {
+    const at = addresses(list); if (!at.length) return { ok: false, error: 'Type the address the Mac mini shows, like http://192.168.1.20:8765' };
+    if (at.every(u => u.protocol === 'http:' && !atHome(u))) return { ok: false, error: 'This isn\'t an address on your own Wi-Fi. Use the one the Mac mini shows' };
+    const before = await allowed(), t0 = performance.now(), stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), before === 'granted' ? 6000 : 45000);        // (time to answer Chrome's question)
+    try {
+      const [h, u] = await Promise.any(at.map(async u => {
+        const r = await fetch(u.origin + '/health', { cache: 'no-store', signal: stop.signal, headers: { 'X-Tasmi-Token': token } }), h = await r.json();
+        if (!h || !h.ok) throw new Error('not Tasmi'); return [h, u];
+      }));
+      if (h.auth === undefined) return { ok: false, error: 'The Mac mini runs an older Tasmi server. Run the Terminal line there again' };
+      if (!h.auth) return { ok: false, error: 'The token is wrong. Use the one the Mac mini shows' };
+      base = u.origin + '/'; key = token; sentUpTo = -1; use(h); document.documentElement.classList.add('remote');
+      return { ok: true, model: h.model, device: h.device, ms: Math.round(performance.now() - t0) };
+    } catch (e) {
+      return { ok: false, error: await allowed() === 'denied'
+        ? 'Chrome isn\'t allowed to reach your Mac mini. Click the icon left of the address at the top, turn on local network access, and reload'
+        : 'The Mac mini doesn\'t answer. Check that the Terminal there is still open with --share, and that both computers are on the same Wi-Fi (Chrome must be up to date; Safari can\'t do this)' };
+    } finally { clearTimeout(timer); }
+  }
+  if (here) window.__macTried = ask(0).then(use).catch(() => {});
+  else {
+    // the link the server printed: kept, and taken out of the address bar (only addresses at home: a link must not send his voice elsewhere)
+    const q = new URLSearchParams(location.hash.slice(1)), at = addresses(q.get('mac')).filter(atHome);
+    if (at.length) {
+      store('serverUrl', at.map(u => u.origin).join(' ')); if (q.get('key')) store('serverToken', q.get('key'));
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+    window.TasmiRemote = {
+      connect, connected: () => ready,
+      forget() { ready = false; base = key = ''; api.setLive(false); delete window.TasmiMac; document.documentElement.classList.remove('mac', 'remote'); },
+    };
+    if (window.isSecureContext && store('serverUrl')) window.__macTried = connect(store('serverUrl'), store('serverToken')).then(r => (window.__macSaid = r));
+  }
 
   async function micOn() {
     if (ctx) return true;
@@ -68,12 +121,12 @@
     const at = written, append = sentUpTo >= 0 && at - sentUpTo < RATE * 6;
     const pcm = since(append ? sentUpTo : floor);
     if ((!append && pcm.length <= RATE / 2) || (append && pcm.length < RATE / 4)) return schedule(150);
-    busy = true;
+    busy = true; let wait = 30;                                     // back to back (a check takes ~0.3 s with Core ML)
     const t0 = performance.now(), my = gen;
     try {
-      const r = await fetch('transcribe', {
-        method: 'POST', body: pcm.buffer,
-        headers: { 'Content-Type': 'application/octet-stream', 'X-Tasmi-Session': session, ...(append ? { 'X-Tasmi-Append': '1' } : {}) },
+      const r = await fetch(base + 'transcribe', {
+        method: 'POST', body: pcm.buffer, ...(base ? { signal: AbortSignal.timeout(6000) } : {}),
+        headers: { 'Content-Type': 'application/octet-stream', 'X-Tasmi-Session': session, ...(append ? { 'X-Tasmi-Append': '1' } : {}), ...(key ? { 'X-Tasmi-Token': key } : {}) },
       });
       const j = await r.json();
       if (my !== gen || !live) { /* sound from before the microphone was closed */ }
@@ -83,9 +136,9 @@
         sentUpTo = at;
         if (live && !paused && at >= floor && window.__tasmiWindow) window.__tasmiWindow({ type: 'window', text: j.text || '', ...(typeof j.ph === 'string' ? { ph: j.ph } : {}), ...(j.lp ? { lp: j.lp } : {}), ...(j.hv ? { hv: j.hv } : {}), ms: Math.round(performance.now() - t0), full: !!j.full, via: 'server', serverMs: j.ms, model: j.model, sec: j.sec });
       }
-    } catch (e) { sentUpTo = -1; report('the Tasmi server on this computer is not answering'); }
+    } catch (e) { sentUpTo = -1; wait = 1000; report(base ? 'the Mac mini is not answering' : 'the Tasmi server on this computer is not answering'); }
     busy = false;
-    schedule(30);                                                    // back to back (a check takes ~0.3 s with Core ML)
+    schedule(wait);
   }
   function schedule(ms) { clearTimeout(timer); timer = live ? setTimeout(tick, ms) : null; }
 
@@ -102,8 +155,13 @@
     pause(on) { paused = on; if (!on) { floor = written; sentUpTo = -1; } },
     /** the word (sura, ayah, its place in the ayah from 0) in Husain's voice, when his recordings hold it; held: a correction of
      *  ahkam, with the sound the word shares with the next one (v: the browser keeps a clip for a day — not an older cut) */
-    voice: (sn, an, w, held) => voiceN ? `voice?sn=${sn}&an=${an}&w=${w}${held ? '&h=1' : ''}&v=${window.TASMI_V || ''}` : null,
-    modelState() { return ready ? `on this computer: ${model} (${device})` : 'connecting to this computer'; },
+    voice(sn, an, w, held) {
+      if (!voiceN) return null;
+      const url = `${base}voice?sn=${sn}&an=${an}&w=${w}${held ? '&h=1' : ''}&v=${window.TASMI_V || ''}`;
+      // (from another computer: fetched, an <audio> can't send the token — and an https page may not play from http)
+      return base ? fetch(url, { headers: { 'X-Tasmi-Token': key }, signal: AbortSignal.timeout(5000) }).then(r => (r.ok ? r.blob() : null)).then(b => b && URL.createObjectURL(b)) : url;
+    },
+    modelState() { return ready ? `${base ? 'on the Mac mini' : 'on this computer'}: ${model} (${device})` : 'connecting to this computer'; },
     /** why Husain's voice can't be played on this computer ('' = it can, or was never set up) */
     voiceError: () => voiceWhy,
     ready: () => ready,
