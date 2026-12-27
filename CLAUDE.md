@@ -287,5 +287,7 @@ test/remote.test.js: the real website address (mapped), the real server with a f
 
 v48: his two Macs are connected (v47 works). Pages turn right to left like the mushaf: Next on the left, ← = next, → = back (dragging was right already).
 
+v49: the ayah found with the microphone button is masked like the rest (gold bars mark it); the Mask button shows and hides it.
+
 ## Deploy
 Copy `site/` to the root of the `gh-pages` branch (delete files no longer in `site/`) and push; Pages rebuilds in ~1 min.

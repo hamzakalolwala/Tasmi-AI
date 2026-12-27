@@ -693,8 +693,11 @@ test('the microphone button (Quran model): hold, recite, let go → that ayah op
     await live(p, wins, 60, true); const box = await p.textContent('#seekTitle'); await p.mouse.up(); await p.waitForFunction(() => seekBox.hidden, null, { timeout: 5000 }); await p.waitForTimeout(500); return box;
   };
   assert.match(await hold(windowsOf(timed(36, 20, 21))), /Found.*36:20.*let go/);
-  const r = await p.evaluate(() => ({ at: here(), shown: document.querySelectorAll('.w.found').length, n: __app.S.find(a => a.sn === 36 && a.an === 20).d.length, note: note.textContent, listening: __app.listening, live: __live.at(-1), desc: unitDesc.textContent }));
-  assert.deepStrictEqual([r.at, r.shown, r.listening, r.live], ['36:20', r.n, true, true], JSON.stringify(r)); assert.match(r.note, /36:20 is open and your test has started/); assert.match(r.desc, /From.*36:20.*Finish/);
+  const r = await p.evaluate(() => ({ at: here(), shown: document.querySelectorAll('.w.p.found').length, n: __app.S.find(a => a.sn === 36 && a.an === 20).d.length, note: note.textContent, listening: __app.listening, live: __live.at(-1), desc: unitDesc.textContent }));
+  assert.deepStrictEqual([r.at, r.shown, r.listening, r.live], ['36:20', r.n, true, true], JSON.stringify(r)); assert.match(r.note, /36:20 is open and your test has started/);
+  // masked like the rest; the Mask button shows it, and hides it again
+  const seen = () => p.evaluate(() => [...new Set([...document.querySelectorAll('.w.found i')].map(x => getComputedStyle(x).opacity))]), mask = async () => { await p.click('#maskBtn'); await p.waitForTimeout(300); };
+  assert.deepStrictEqual(await seen(), ['0']); await mask(); assert.deepStrictEqual(await seen(), ['1']); await mask(); assert.deepStrictEqual(await seen(), ['0']); assert.match(r.desc, /From.*36:20.*Finish/);
   // he goes on from 36:22 (he has said 20 and 21 already): the test begins there, a mistake is caught, and Finish gives its result
   const u = await live(p, windowsOf(timed(36, 22, 24)), 40, true); assert.deepStrictEqual([u.wrong, await p.evaluate(() => here())], [[], '36:25'], JSON.stringify(u)); assert.ok(!(await p.isVisible('#seekBtn')), 'no button during a test');
   await p.click('#doneBtn'); const res = await p.evaluate(() => [sRange.textContent, sBig.textContent, sRev.textContent]); assert.match(res[0], /From .*36:20 to .*36:24/); assert.match(res[1], /0Mistakes.*3Ayat/); await p.evaluate(() => sumDlg.close());

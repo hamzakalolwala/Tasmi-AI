@@ -1173,11 +1173,11 @@
       if (mode === 'self') st = W[i].st === 'wr' ? 'wr' : i < selfPtr ? 'ok' : 'p';
       if (st === 'p' && live && i >= live.a && i <= live.frontier) st = 'live';   // being recited right now
       if (st === 'p' && hints.has(i)) st = 'hint';
-      if (st === 'p' && found === passage[i][0]) st = 'found';
-      if (st === 'p' && run && i < run.a) st = 'cx';           // (before the test began)
+      const f = st === 'p' && found === passage[i][0];         // (opened with the microphone button: marked, and masked like the rest)
+      if (st === 'p' && !f && run && i < run.a) st = 'cx';           // (before the test began)
       // (opened with the microphone button: seen even when masked)
       if (W[i].st === 'ok') ok++; if (W[i].everWrong) wrong++; if (W[i].st === 'fixed') fixed++;   // a fixed mistake still counts as a mistake
-      const c = 'w ' + st + (i === reach && (listening || mode === 'self') ? ' cur' : '') + (hkOf(i).length && st !== 'wr' && st !== 'ms' ? ' hk' : '');
+      const c = 'w ' + st + (f ? ' found' : '') + (i === reach && (listening || mode === 'self') ? ' cur' : '') + (hkOf(i).length && st !== 'wr' && st !== 'ms' ? ' hk' : '');
       if (spans[i] && spans[i]._c !== c) { spans[i].className = c; spans[i]._c = c; }
     }
     // the sheet he is on (or the mistake is on) — unless he has just turned one by hand
