@@ -1414,7 +1414,7 @@
   document.addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || document.querySelector('dialog[open]')) return;
     if (e.key === 'm' || e.key === 'M') $('hideT').click();
-    if (e.key === 'ArrowRight') turn(1); else if (e.key === 'ArrowLeft') turn(-1);
+    if (e.key === 'ArrowLeft') turn(1); else if (e.key === 'ArrowRight') turn(-1);   // (the mushaf turns to the left)
   });
   $('copyLog').addEventListener('click', () => {
     const text = JSON.stringify({ unit: unitLabel, page: location.origin + location.pathname, version: VER, ua: navigator.userAgent,
