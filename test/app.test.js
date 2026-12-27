@@ -271,6 +271,16 @@ test('one ayah, and Next / Previous through ayat, pages and ruba', async () => {
   assert.deepStrictEqual(await p.evaluate(() => [para.value, ruba.value]), ['1', '4']);
   await p.close();
 });
+test('pages turn as in a mushaf, right to left: Next is on the left, ← goes on, → goes back, and so does dragging the page', async () => {
+  const p = await open({ unit: 'page', page: 77 }), at = async n => { await p.waitForFunction(n => page.value === n, n); await p.waitForTimeout(150); };
+  const [n, b] = [await p.locator('#nextU').boundingBox(), await p.locator('#prevU').boundingBox()]; assert.ok(n.x < b.x);
+  await p.click('#nextU'); await at('78'); await p.click('#prevU'); await at('77');
+  await p.keyboard.press('ArrowLeft'); await at('78'); await p.keyboard.press('ArrowRight'); await at('77');
+  const drag = (a, z) => p.evaluate(([a, z]) => { const m = document.getElementById('mushaf'), t = x => new Touch({ identifier: 1, target: m, clientX: x, clientY: 300 });
+    m.dispatchEvent(new TouchEvent('touchstart', { touches: [t(a)], changedTouches: [t(a)], bubbles: true })); m.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [t(z)], bubbles: true })); }, [a, z]);
+  await drag(60, 260); await at('78'); await drag(260, 60); await at('77');
+  await p.close();
+});
 test('the chosen part is remembered after a reload', async () => {
   const p = await open();
   await choose(p, { unit: 'page', page: 77 });
