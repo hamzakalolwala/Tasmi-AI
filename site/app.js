@@ -990,7 +990,7 @@
     }
     if (!ev.ok) serverFails++;
     if (!ev.ok && window.TasmiMac && !window.TasmiNative) {
-      if (earsWere !== 'none') { earsWere = 'none'; addLog({ heard: '', result: `Quran model on this computer not answering (${ev.error}) — Google listens meanwhile` }); }
+      if (earsWere !== 'none') { earsWere = 'none'; addLog({ heard: '', result: `Quran model not answering (${ev.error}) — Google listens meanwhile` }); }
       return;
     }
     if (!ev.ok && earsWere !== 'phone') { earsWere = 'phone'; addLog({ heard: '', result: `Mac server not answering (${ev.error}) — the phone's own model for now` }); $('serverState').textContent = '— not answering'; }
@@ -1137,14 +1137,18 @@
     let url = null;
     try { const [ai, k] = passage[i]; if (window.TasmiMac && TasmiMac.voice) url = TasmiMac.voice(S[ai].sn, S[ai].an, k, !!held); } catch (e) {}
     if (url && (asked || $('voiceOn').checked)) {
-      const a = new Audio(url); say.a = a;
-      let done = false; const fin = () => { if (!done) { done = true; setTimeout(resume, 400); } };
-      const fallback = () => { if (!done) { done = true; robot(); } };       // not in his recordings: the phone's voice
-      a.onended = fin; a.onerror = fallback; setTimeout(fin, 7000);
-      a.play().catch(fallback);
+      if (url.then) url.then(u => { if (my === sayToken) u ? play(u) : robot(); }, () => { if (my === sayToken) robot(); });   // (from the Mac mini)
+      else play(url);
       return;
     }
     robot();
+    function play(url) {
+      const a = new Audio(url); say.a = a;
+      let done = false; const fin = () => { if (!done) { done = true; setTimeout(resume, 400); } };
+      const fallback = () => { if (!done) { done = true; robot(); } };       // not in his recordings: the phone's voice
+      a.onended = () => { fin(); if (/^blob:/.test(url)) URL.revokeObjectURL(url); }; a.onerror = fallback; setTimeout(fin, 7000);
+      a.play().catch(fallback);
+    }
     function robot() {
     if (!(asked || $('voiceOn').checked) || !window.speechSynthesis) { setTimeout(resume, 700); return; }
     try {
@@ -1343,7 +1347,29 @@
     const saved = lsGet('tasmi.' + id, ''); if (saved) $(id).value = saved;
     $(id).addEventListener('change', () => { lsSet('tasmi.' + id, $(id).value.trim()); setServer(); });
   });
-  $('serverTest').addEventListener('click', () => { setServer(); $('serverState').textContent = '— testing…'; try { TasmiNative.testServer(); } catch (e) {} });
+  // on the website: the model on another computer at home (site/mac.js)
+  const remote = window.TasmiRemote;
+  function openServer(id) { $('setDlg').showModal(); $('serverBox').open = true; $('serverBox').scrollIntoView({ block: 'center' }); $(id).focus(); }
+  function serverSaid(r, quiet) {
+    $('serverState').textContent = r.ok ? '— connected ✓' : '— not connected'; googleBox(); status();
+    $('serverErr').hidden = r.ok; $('serverErr').textContent = r.ok ? '' : r.error + '.';
+    if (!r.ok) note(esc(r.error) + '.', true); else if ($('note').dataset.err) note('');
+    if (!r.ok && !$('serverToken').value.trim() && !$('setDlg').open) openServer('serverToken');       // (came from the Mac mini's own address: only the token is missing)
+    else if (!quiet) toastNote('Connected to the Mac mini. Its <b>Quran model</b> listens now. Tap <b>Start tasmi</b>.');
+    const why = r.ok && TasmiMac.voiceError(); if (why) note(`Husain bs's voice can't be played: ${esc(why)}. The computer's voice is used instead.`);
+  }
+  if (remote) {
+    $('serverTest').textContent = 'Connect'; $('serverHelp').hidden = true; $('serverWeb').hidden = false;
+    $('serverTest').addEventListener('click', async () => {
+      stopListening(); remote.forget();
+      if (!$('serverUrl').value.trim()) { $('serverState').textContent = ''; googleBox(); return; }
+      $('serverState').textContent = '— connecting…'; const r = await remote.connect($('serverUrl').value, $('serverToken').value.trim());
+      if (r.ok) $('setDlg').close(); serverSaid(r);
+    });
+    if (window.__macTried) { $('serverState').textContent = '— connecting…'; window.__macTried.then(r => serverSaid(r)); }
+    // the Mac mini was off when the page opened: tried again while nobody recites
+    setInterval(async () => { if ($('serverUrl').value && window.__macSaid && !remote.connected() && !listening && !wantListen && document.visibilityState === 'visible' && !$('setDlg').open) { const r = await remote.connect($('serverUrl').value, $('serverToken').value.trim()); if (r.ok) serverSaid(r); } }, 15000);
+  } else $('serverTest').addEventListener('click', () => { setServer(); $('serverState').textContent = '— testing…'; try { TasmiNative.testServer(); } catch (e) {} });
   if ($('serverUrl').value) $('serverBox').open = true;
   setServer();
   $('linesOn').checked = lsGet('emuhaffiz.linesOn', true);
@@ -1402,10 +1428,17 @@
 
   // on a Mac without the Quran model (the website, or the page left open after the server stopped): say so, and where to go
   const MAC_LINE = 'curl -fsSL https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/claude/adoring-cray-26ezrk/server/run-on-mac.sh | bash';
-  Promise.resolve(window.__macTried).then(() => {
-    $('gOnly').hidden = !!ears_() || !/Macintosh/.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
-  });
-  $('gCopy').addEventListener('click', () => navigator.clipboard.writeText(MAC_LINE).then(() => { $('gCopy').textContent = 'Copied ✓'; }, () => { $('gCopy').textContent = 'Could not copy'; }));
+  function googleBox() {
+    const plain = !window.isSecureContext;                   // the Mac mini's own address opened on another computer: no microphone there, ever
+    $('gOnly').hidden = !plain && (!!ears_() || !/Macintosh/.test(navigator.userAgent) || navigator.maxTouchPoints > 1);
+    $('gWeb').hidden = plain; $('gPlain').hidden = !plain;
+    if (plain) $('gSite').href = 'https://hamzakalolwala.github.io/Tasmi-AI/#mac=' + encodeURIComponent(location.origin);
+  }
+  Promise.resolve(window.__macTried).then(googleBox);
+  const SHARE_LINE = MAC_LINE + ' -s -- --share', copyLine = (b, t) => navigator.clipboard.writeText(t).then(() => { b.textContent = 'Copied ✓'; }, () => { b.textContent = 'Could not copy'; });
+  $('sCopy').addEventListener('click', () => copyLine($('sCopy'), SHARE_LINE));
+  $('gConnect').addEventListener('click', () => openServer('serverUrl'));
+  $('gCopy').addEventListener('click', () => copyLine($('gCopy'), MAC_LINE));
 
   // ---------- start ----------
   (async () => {

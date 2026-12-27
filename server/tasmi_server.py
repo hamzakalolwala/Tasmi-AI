@@ -15,6 +15,9 @@ GET  /             → the Tasmi AI page itself (from --site, default ./site): o
                      Requests from this computer itself need no token.
 
     python3 tasmi_server.py --local               # this computer only: nothing reachable from the network
+    python3 tasmi_server.py --share               # … also for another computer at home: prints a link to the website
+                                                  # that connects it here (the website is https, so Chrome gives it the
+                                                  # microphone; http://<this Mac's address> never gets it)
 """
 import argparse, json, os, re, secrets, shutil, socket, subprocess, sys, threading, time
 
@@ -28,6 +31,23 @@ DEFAULT_MODEL = 'naazimsnh02/whisper-large-v3-turbo-ar-quran'
 WINDOW_BYTES = 16000 * 2 * 8                         # the last 8 s are transcribed each time
 sessions, sessions_lock = {}, threading.Lock()
 TOKEN_FILE = os.path.join(os.path.expanduser('~'), '.tasmi-server-token')
+
+
+WEBSITE = 'https://hamzakalolwala.github.io/Tasmi-AI/'
+SELF = ('127.0.0.1', '::1')                           # asked from this computer itself: no token needed
+ORIGINS = {'https://hamzakalolwala.github.io'}          # the only other page that may ask this server (CORS)
+
+
+def share_link(port, token):
+    """the website, told where this server is: by number and by name (the number can change, some routers don't pass names on)"""
+    from urllib.parse import quote
+    at = [f'http://{lan_ip()}:{port}']
+    try:
+        name = subprocess.run(['scutil', '--get', 'LocalHostName'], capture_output=True, text=True, timeout=3).stdout.strip()
+        if name: at.append(f'http://{name}.local:{port}')
+    except Exception:
+        pass
+    return f"{WEBSITE}#mac={quote(' '.join(at), safe=':/')}&key={token}"
 
 
 def lan_ip():
@@ -205,10 +225,12 @@ def main():
     ap.add_argument('--half', action='store_true', help='half precision on the GPU (faster, but can give empty text on Apple GPUs)')
     ap.add_argument('--site', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'site'), help='the Tasmi AI page to serve at /')
     ap.add_argument('--local', action='store_true', help='only this computer (127.0.0.1): no phone, nothing on the network')
+    ap.add_argument('--share', action='store_true', help='for another computer on the same Wi-Fi: prints the link to open there')
     ap.add_argument('--token', default=None, help='the secret the phone sends (default: made once, kept in ~/.tasmi-server-token)')
     ap.add_argument('--voice', default=os.path.join(os.path.expanduser('~'), 'tasmi-voice'),
                     help="Husain's voice for the corrections: the folder voice_align.js wrote index.json to")
     a = ap.parse_args()
+    if a.share: a.local = False
 
     token = a.token
     if not token:
@@ -280,6 +302,23 @@ def main():
         return wav
 
     class Handler(BaseHTTPRequestHandler):
+        def _mine(self): return self.client_address[0] in SELF
+        def _key(self): return secrets.compare_digest(self.headers.get('X-Tasmi-Token', '').encode(), token.encode())
+
+        def end_headers(self):
+            # the website on another computer (or on this one) may read the answers; no other site may
+            if self.headers and self.headers.get('Origin') in ORIGINS:
+                self.send_header('Access-Control-Allow-Origin', self.headers['Origin']); self.send_header('Vary', 'Origin')
+            super().end_headers()
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            if self.headers.get('Origin') in ORIGINS:
+                self.send_header('Access-Control-Allow-Methods', 'GET, POST')
+                self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Tasmi-Token, X-Tasmi-Session, X-Tasmi-Append')
+                self.send_header('Access-Control-Max-Age', '7200')
+            self.send_header('Content-Length', '0'); self.end_headers()
+
         def _send(self, code, obj):
             body = json.dumps(obj, ensure_ascii=False).encode()
             self.send_response(code)
@@ -289,14 +328,13 @@ def main():
 
         def do_GET(self):
             if self.path.startswith('/health'):
-                return self._send(200, {'ok': True, 'model': ears.name, 'device': ears.device, 'ears': ears.kind,
+                return self._send(200, {'ok': True, 'model': ears.name, 'device': ears.device, 'ears': ears.kind, 'auth': self._mine() or self._key(),
                                         'voice': len(voice.get('words', {})), 'voiceError': voice_why})
             if self.path.startswith('/voice'):
                 # GET /voice?sn=67&an=3&w=2 → the word in Husain's voice (wav; h=1: for a correction of ahkam); token as t= for the phone (an <audio> sends no headers)
                 from urllib.parse import urlparse, parse_qs
                 q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
-                mine = self.client_address[0] in ('127.0.0.1', '::1')
-                if not mine and not secrets.compare_digest(q.get('t', ''), token):
+                if not self._mine() and not self._key() and not secrets.compare_digest(q.get('t', '').encode(), token.encode()):
                     return self._send(403, {'error': 'wrong token'})
                 try:
                     wav = clip(int(q['sn']), int(q['an']), int(q['w']), q.get('h') == '1')
@@ -325,8 +363,7 @@ def main():
         def do_POST(self):
             if not self.path.startswith('/transcribe'):
                 return self._send(404, {'error': 'not found'})
-            mine = self.client_address[0] in ('127.0.0.1', '::1')        # the page on this computer itself
-            if not mine and not secrets.compare_digest(self.headers.get('X-Tasmi-Token', ''), token):
+            if not self._mine() and not self._key():
                 return self._send(403, {'error': 'wrong token'})
             n = int(self.headers.get('Content-Length') or 0)
             if n <= 0 or n > 16000 * 2 * 31:
@@ -377,10 +414,17 @@ def main():
         except KeyboardInterrupt:
             pass
         return
-    print('\n  In the Tasmi AI app → "Mac server", enter:')
+    if a.share:
+        link = share_link(a.port, token)
+        try: subprocess.run(['pbcopy'], input=link.encode(), check=True, timeout=3); copied = ' (it is copied: just paste it there)'
+        except Exception: copied = ''
+        print(f'\n  On your other computer, open this link in Chrome{copied}, and click Allow:\n\n     {link}\n')
+        print('  If macOS asks whether Python may accept incoming connections: Allow.')
+        print('  Keep the link to yourself: with it, a device on your Wi-Fi can use this Mac\'s model.\n')
+    print('\n  Or type it in, in Settings → "Mac server":')
     print(f'     Address:  http://{ip}:{a.port}')
     print(f'     Token:    {token}')
-    print('\n  (phone and Mac on the same Wi-Fi; keep this window open — Ctrl+C stops it)\n', flush=True)
+    print('\n  (both on the same Wi-Fi; keep this window open — Ctrl+C stops it)\n', flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -22,6 +22,19 @@ slip shows up. `--ears words` brings back the Whisper word model.
 **Ahkam (v40).** The same sounds, with their times, show how long a madd or ghunna is held. The app compares it with Husain bs's
 reading at your own speed (measured on his whole khatm: scripts/ahkam) and marks the word; it doesn't count as a mistake.
 
+## Another computer (a MacBook), the Mac mini listening for it
+
+On the Mac mini, in Terminal (stop an earlier one first with Ctrl+C):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/claude/adoring-cray-26ezrk/server/run-on-mac.sh | bash -s -- --share
+```
+
+It prints a link. Open it on the other computer in Chrome (142 or newer), on the same Wi-Fi, and click **Allow** when Chrome
+asks about devices on your local network and about the microphone. The page remembers the Mac mini. Address and token can also
+be typed into Settings → "Mac server". Opening `http://<the Mac mini's address>:8765` directly does not work: Chrome gives the
+microphone only to https pages and to localhost.
+
 ## The Mac as the phone app's "ears"
 
 # Tasmi AI server — the Quran model on your Mac

@@ -4,6 +4,9 @@
 #   curl -fsSL https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/claude/adoring-cray-26ezrk/server/run-on-mac.sh | bash
 # The first time takes a while (Python packages + the ~1.6 GB model). Then Chrome opens http://localhost:8765 —
 # allow the microphone, pick a page, tap Start. Ctrl+C in Terminal stops it. Run the same line again to update.
+# For another computer too (a MacBook on the same Wi-Fi; this Mac listens for it), the same line with --share at the end:
+#   curl -fsSL …/server/run-on-mac.sh | bash -s -- --share
+# It prints a link to open there: the website, connected to this Mac.
 set -e
 BRANCH="${TASMI_BRANCH:-claude/adoring-cray-26ezrk}"
 DIR="$HOME/tasmi-server"
