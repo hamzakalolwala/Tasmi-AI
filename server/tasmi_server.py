@@ -15,11 +15,13 @@ GET  /             → the Tasmi AI page itself (from --site, default ./site): o
                      Requests from this computer itself need no token.
 
     python3 tasmi_server.py --local               # this computer only: nothing reachable from the network
+    python3 tasmi_server.py --local --host https://mini.….ts.net   # … also for the internet, through a tunnel (Tailscale Funnel)
+                                                  # to port 8766: a door of its own, where every request needs the key
     python3 tasmi_server.py --share               # … also for another computer at home: prints a link to the website
                                                   # that connects it here (the website is https, so Chrome gives it the
                                                   # microphone; http://<this Mac's address> never gets it)
 """
-import argparse, json, os, re, secrets, shutil, socket, subprocess, sys, threading, time
+import argparse, gzip, json, os, re, secrets, shutil, socket, subprocess, sys, threading, time
 
 # these models are public: never send a saved Hugging Face login (an expired one makes every download fail with 401)
 for k in ('HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN'):
@@ -30,6 +32,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DEFAULT_MODEL = 'naazimsnh02/whisper-large-v3-turbo-ar-quran'
 WINDOW_BYTES = 16000 * 2 * 8                         # the last 8 s are transcribed each time
 sessions, sessions_lock = {}, threading.Lock()
+HOST_PORT = 8766                                     # the tunnel's end (127.0.0.1 only)
+HOST_KEY_FILE = os.path.join(os.path.expanduser('~'), '.tasmi-host-key')
 TOKEN_FILE = os.path.join(os.path.expanduser('~'), '.tasmi-server-token')
 
 
@@ -226,6 +230,9 @@ def main():
     ap.add_argument('--site', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'site'), help='the Tasmi AI page to serve at /')
     ap.add_argument('--local', action='store_true', help='only this computer (127.0.0.1): no phone, nothing on the network')
     ap.add_argument('--share', action='store_true', help='for another computer on the same Wi-Fi: prints the link to open there')
+    ap.add_argument('--host', default='', metavar='URL', help='the https address of the tunnel to this Mac: prints the private link for it')
+    ap.add_argument('--host-port', type=int, default=HOST_PORT)
+    ap.add_argument('--new-key', action='store_true', help='a new private link: the old one stops working')
     ap.add_argument('--token', default=None, help='the secret the phone sends (default: made once, kept in ~/.tasmi-server-token)')
     ap.add_argument('--voice', default=os.path.join(os.path.expanduser('~'), 'tasmi-voice'),
                     help="Husain's voice for the corrections: the folder voice_align.js wrote index.json to")
@@ -240,6 +247,15 @@ def main():
             token = secrets.token_hex(4)                   # short: it is typed into the phone once
             with open(TOKEN_FILE, 'w') as f: f.write(token)
             os.chmod(TOKEN_FILE, 0o600)
+
+    # the key of the private link: long, as anybody on the internet can try
+    host_key = ''
+    if a.host:
+        if os.path.exists(HOST_KEY_FILE) and not a.new_key: host_key = open(HOST_KEY_FILE).read().strip()
+        if len(host_key) < 20:
+            host_key = secrets.token_urlsafe(18)
+            fd = os.open(HOST_KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'w') as f: f.write(host_key)
 
     t0 = time.time()
     if a.ears == 'sounds':
@@ -301,9 +317,13 @@ def main():
             clips[key] = wav
         return wav
 
+    packed = {}
+
     class Handler(BaseHTTPRequestHandler):
+        secret, door = token, 'home'
         def _mine(self): return self.client_address[0] in SELF
-        def _key(self): return secrets.compare_digest(self.headers.get('X-Tasmi-Token', '').encode(), token.encode())
+        def _is(self, x): return secrets.compare_digest(x.encode(), self.secret.encode())
+        def _key(self): return self._is(self.headers.get('X-Tasmi-Token', ''))
 
         def end_headers(self):
             # the website on another computer (or on this one) may read the answers; no other site may
@@ -328,13 +348,15 @@ def main():
 
         def do_GET(self):
             if self.path.startswith('/health'):
-                return self._send(200, {'ok': True, 'model': ears.name, 'device': ears.device, 'ears': ears.kind, 'auth': self._mine() or self._key(),
+                auth = self._mine() or self._key()
+                if not auth and self.door == 'internet': return self._send(200, {'ok': True, 'auth': False})
+                return self._send(200, {'ok': True, 'model': ears.name, 'device': ears.device, 'ears': ears.kind, 'auth': auth,
                                         'voice': len(voice.get('words', {})), 'voiceError': voice_why})
             if self.path.startswith('/voice'):
                 # GET /voice?sn=67&an=3&w=2 → the word in Husain's voice (wav; h=1: for a correction of ahkam); token as t= for the phone (an <audio> sends no headers)
                 from urllib.parse import urlparse, parse_qs
                 q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
-                if not self._mine() and not self._key() and not secrets.compare_digest(q.get('t', '').encode(), token.encode()):
+                if not self._mine() and not self._key() and not self._is(q.get('t', '')):
                     return self._send(403, {'error': 'wrong token'})
                 try:
                     wav = clip(int(q['sn']), int(q['an']), int(q['w']), q.get('h') == '1')
@@ -355,9 +377,15 @@ def main():
             types = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json',
                      '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json'}
             with open(f, 'rb') as fh: body = fh.read()
+            small = self.door == 'internet' and os.path.splitext(f)[1] in ('.html', '.js', '.json', '.css', '.svg') and 'gzip' in self.headers.get('Accept-Encoding', '')
+            if small:                                     # (a home's upload is slow)
+                k = (f, os.path.getmtime(f))
+                if k not in packed: packed[k] = gzip.compress(body, 6)
+                body = packed[k]
             self.send_response(200)
+            if small: self.send_header('Content-Encoding', 'gzip')
             self.send_header('Content-Type', types.get(os.path.splitext(f)[1], 'application/octet-stream'))
-            self.send_header('Content-Length', str(len(body))); self.send_header('Cache-Control', 'no-cache')
+            self.send_header('Content-Length', str(len(body))); self.send_header('Cache-Control', 'max-age=604800' if self.door == 'internet' and '?v=' in self.path else 'no-cache')
             self.end_headers(); self.wfile.write(body)
 
         def do_POST(self):
@@ -378,7 +406,7 @@ def main():
                     buf = (sessions.get(sid, b'') if append else b'') + pcm
                     buf = buf[-WINDOW_BYTES:]
                     sessions[sid] = buf
-                    while len(sessions) > 8: sessions.pop(next(iter(sessions)))
+                    while len(sessions) > 32: sessions.pop(next(iter(sessions)))
                 pcm = buf
             t0 = time.time()
             if not ears.lock.acquire(timeout=3):
@@ -403,12 +431,33 @@ def main():
         def log_message(self, fmt, *args):
             pass                                           # quiet: one request a second
 
+    class Outside(Handler):
+        """the door for the internet: the tunnel hands every visitor over as if this Mac itself asked — so nobody is trusted
+        here without the key of the private link (the token of the house doesn't open it)"""
+        secret, door, timeout = host_key, 'internet', 30
+        def _mine(self): return False
+
+        def _key(self):
+            ok = bool(host_key) and super()._key()
+            if not ok and self.headers.get('X-Tasmi-Token'): time.sleep(1)          # (guessing is slow)
+            return ok
+
+    if a.host:
+        out = ThreadingHTTPServer(('127.0.0.1', a.host_port), Outside); out.daemon_threads = True
+        threading.Thread(target=out.serve_forever, daemon=True).start()
     srv = ThreadingHTTPServer(('127.0.0.1' if a.local else '0.0.0.0', a.port), Handler)
     ip = lan_ip()
     if os.path.isfile(os.path.join(a.site, 'index.html')):
         print(f'\n  On this Mac: open  http://localhost:{a.port}  in Chrome — the model listens through this Mac\'s microphone.')
+    if a.host:
+        link = f"{a.host.rstrip('/')}/#key={host_key}"
+        try: subprocess.run(['pbcopy'], input=link.encode(), check=True, timeout=3); copied = ' (it is copied)'
+        except Exception: copied = ''
+        print(f'\n  TASMI IS ON THE INTERNET. Your private link{copied}, for Chrome on any computer or phone, on any Wi-Fi:\n\n     {link}\n')
+        print('  Only give it to people you trust: whoever has it can use this Mac\'s model and hear the corrections.')
+        print('  The first time, the address can take up to 10 minutes to work.')
     if a.local:
-        print('\n  (this computer only — Ctrl+C stops it)\n', flush=True)
+        print('\n  (keep this window open — Ctrl+C stops it)\n', flush=True)
         try:
             srv.serve_forever()
         except KeyboardInterrupt:

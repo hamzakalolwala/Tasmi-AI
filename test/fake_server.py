@@ -20,6 +20,6 @@ class Ears:
         ph = heard[min(self.n, len(heard) - 1)]; self.n += 1
         return {'ph': ph, 'lp': None, 'hv': None}
 t.SoundEars = Ears
-t.SELF = ()                                              # (the test's browser is "another computer", on the address below)
+if not os.environ.get('TRUST_SELF'): t.SELF = ()                                              # (the test's browser is "another computer", on the address below)
 t.lan_ip = lambda: '192.168.1.20'
 t.main()

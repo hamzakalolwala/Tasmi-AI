@@ -35,6 +35,17 @@ asks about devices on your local network and about the microphone. The page reme
 be typed into Settings → "Mac server". Opening `http://<the Mac mini's address>:8765` directly does not work: Chrome gives the
 microphone only to https pages and to localhost.
 
+## From any Wi-Fi (the Mac mini hosts Tasmi on the internet)
+Free, through [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) (install Tailscale on the Mac mini and sign in once; visitors need nothing):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hamzakalolwala/Tasmi-AI/claude/adoring-cray-26ezrk/server/run-on-mac.sh | bash -s -- --host
+```
+
+It prints a private link, `https://<this mac>.ts.net/#key=…`. The tunnel ends at port 8766, a door of its own where every request needs that key.
+`--new-key` after `--host` makes a new link (the old one stops working). Ctrl+C takes Tasmi off the internet; `tailscale funnel reset` closes the tunnel too.
+Tailscale's free plan is for non-commercial use.
+
 ## The Mac as the phone app's "ears"
 
 # Tasmi AI server — the Quran model on your Mac
