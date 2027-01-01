@@ -1351,11 +1351,12 @@
   const remote = window.TasmiRemote;
   function openServer(id) { $('setDlg').showModal(); $('serverBox').open = true; $('serverBox').scrollIntoView({ block: 'center' }); $(id).focus(); }
   function serverSaid(r, quiet) {
+    if (remote && remote.hosted) { $('gWhy').hidden = !!r.ok; $('gWhy').textContent = r.ok ? '' : r.error + '.'; }
     $('serverState').textContent = r.ok ? '— connected ✓' : '— not connected'; googleBox(); status();
     $('serverErr').hidden = r.ok; $('serverErr').textContent = r.ok ? '' : r.error + '.';
     if (!r.ok) note(esc(r.error) + '.', true); else if ($('note').dataset.err) note('');
-    if (!r.ok && !$('serverToken').value.trim() && !$('setDlg').open) openServer('serverToken');       // (came from the Mac mini's own address: only the token is missing)
-    else if (!quiet) toastNote('Connected to the Mac mini. Its <b>Quran model</b> listens now. Tap <b>Start tasmi</b>.');
+    if (!r.ok && !remote.hosted && !$('serverToken').value.trim() && !$('setDlg').open) openServer('serverToken');       // (came from the Mac mini's own address: only the token is missing)
+    else if (r.ok && !quiet) toastNote('Connected to the Mac mini. Its <b>Quran model</b> listens now. Tap <b>Start tasmi</b>.');
     const why = r.ok && TasmiMac.voiceError(); if (why) note(`Husain bs's voice can't be played: ${esc(why)}. The computer's voice is used instead.`);
   }
   if (remote) {
@@ -1431,6 +1432,7 @@
   function googleBox() {
     const plain = !window.isSecureContext;                   // the Mac mini's own address opened on another computer: no microphone there, ever
     $('gOnly').hidden = !plain && (!!ears_() || !/Macintosh/.test(navigator.userAgent) || navigator.maxTouchPoints > 1);
+    if (remote && remote.hosted) $('gOnly').hidden = !!ears_();
     $('gWeb').hidden = plain; $('gPlain').hidden = !plain;
     if (plain) $('gSite').href = 'https://hamzakalolwala.github.io/Tasmi-AI/#mac=' + encodeURIComponent(location.origin);
   }

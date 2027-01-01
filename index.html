@@ -74,6 +74,7 @@ select{-webkit-appearance:none;appearance:none;text-overflow:ellipsis;padding-ri
 .native .appOnly,.mac .appOnly{display:flex}
 .native .checks,.mac .checks{display:block}
 .mac:not(.remote) #serverBox{display:none}
+.hosted .notHosted,.hosted #serverBox{display:none!important}
 summary{cursor:pointer;min-height:42px;display:flex;align-items:center;gap:8px;list-style:none;color:var(--ink);font-size:14px;font-weight:500}
 summary::-webkit-details-marker{display:none}
 summary::before{content:"";flex:none;width:7px;height:7px;border:solid var(--mute);border-width:0 1.8px 1.8px 0;transform:rotate(-45deg);transition:transform .15s;margin:0 3px 0 2px}
@@ -267,9 +268,11 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
   <div id="gOnly" hidden>
     <div id="gWeb">
     <b>Google is listening on this page, not the Quran model.</b>
-    <p>It gets more words wrong, and there is no makharij, harakat, ahkam or Husain bs's voice here. On the Mac mini, open the Mac page. On another computer, connect to the Mac mini.</p>
-    <div class="row"><a class="btn sm" href="http://localhost:8765/">Open the Mac page</a><button class="btn sm" id="gConnect">Connect to the Mac mini</button><button class="btn sm" id="gCopy">Copy the Terminal line</button></div>
-    <p class="sub">If it doesn't open: paste the line into Terminal first, and leave Terminal open.</p>
+    <p>It gets more words wrong, and there is no makharij, harakat, ahkam or Husain bs's voice here.</p>
+    <p id="gWhy" hidden></p>
+    <p class="notHosted">On the Mac mini, open the Mac page. On another computer, connect to the Mac mini.</p>
+    <div class="row notHosted"><a class="btn sm" href="http://localhost:8765/">Open the Mac page</a><button class="btn sm" id="gConnect">Connect to the Mac mini</button><button class="btn sm" id="gCopy">Copy the Terminal line</button></div>
+    <p class="sub notHosted">If it doesn't open: paste the line into Terminal first, and leave Terminal open.</p>
     </div>
     <div id="gPlain" hidden>
     <b>Chrome never allows the microphone on this address.</b>
@@ -408,10 +411,10 @@ dialog::backdrop{background:rgba(24,30,26,.5)}
   </div>
 </div></dialog>
 
-<script src="native.js?v=49"></script>
-<script src="mac.js?v=49"></script>
-<script src="recite.js?v=49"></script>
-<script>window.TASMI_V = "49";</script>
-<script src="app.js?v=49"></script>
+<script src="native.js?v=50"></script>
+<script src="mac.js?v=50"></script>
+<script src="recite.js?v=50"></script>
+<script>window.TASMI_V = "50";</script>
+<script src="app.js?v=50"></script>
 </body>
 </html>

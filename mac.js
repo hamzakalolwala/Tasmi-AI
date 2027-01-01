@@ -10,6 +10,8 @@
   'use strict';
   if (window.TasmiNative) return;                                   // the Android app has its own
   const here = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && !/[?&]mac=0/.test(location.search) || /[?&]mac=1/.test(location.search);
+  // this page comes from the Mac mini itself, over the internet (--host, through a tunnel): its private link has the key
+  const hosted = !here && location.protocol === 'https:' && !/\.github\.io$/.test(location.hostname);
   let base = '', key = '';                                           // the server on another computer: its address, its token
 
   const RATE = 16000, RING = RATE * 16;
@@ -48,18 +50,19 @@
   async function connect(list, token) {
     const at = addresses(list); if (!at.length) return { ok: false, error: 'Type the address the Mac mini shows, like http://192.168.1.20:8765' };
     if (at.every(u => u.protocol === 'http:' && !atHome(u))) return { ok: false, error: 'This isn\'t an address on your own Wi-Fi. Use the one the Mac mini shows' };
-    const before = await allowed(), t0 = performance.now(), stop = new AbortController();
-    const timer = setTimeout(() => stop.abort(), before === 'granted' ? 6000 : 45000);        // (time to answer Chrome's question)
+    const before = at.some(u => u.protocol === 'http:') ? await allowed() : 'granted', t0 = performance.now(), stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), before === 'granted' ? 8000 : 45000);        // (time to answer Chrome's question)
     try {
       const [h, u] = await Promise.any(at.map(async u => {
         const r = await fetch(u.origin + '/health', { cache: 'no-store', signal: stop.signal, headers: { 'X-Tasmi-Token': token } }), h = await r.json();
         if (!h || !h.ok) throw new Error('not Tasmi'); return [h, u];
       }));
       if (h.auth === undefined) return { ok: false, error: 'The Mac mini runs an older Tasmi server. Run the Terminal line there again' };
-      if (!h.auth) return { ok: false, error: 'The token is wrong. Use the one the Mac mini shows' };
+      if (!h.auth) return { ok: false, error: hosted ? 'This page opens with its private link only. Open the whole link that the Mac mini shows, with the part after #key=' : 'The token is wrong. Use the one the Mac mini shows' };
       base = u.origin + '/'; key = token; sentUpTo = -1; use(h); document.documentElement.classList.add('remote');
       return { ok: true, model: h.model, device: h.device, ms: Math.round(performance.now() - t0) };
     } catch (e) {
+      if (hosted) return { ok: false, error: 'The Mac mini doesn\'t answer. Check that it is on, and that Tasmi is still open in its Terminal' };
       return { ok: false, error: await allowed() === 'denied'
         ? 'Chrome isn\'t allowed to reach your Mac mini. Click the icon left of the address at the top, turn on local network access, and reload'
         : 'The Mac mini doesn\'t answer. Check that the Terminal there is still open with --share, and that both computers are on the same Wi-Fi (Chrome must be up to date; Safari can\'t do this)' };
@@ -73,8 +76,12 @@
       store('serverUrl', at.map(u => u.origin).join(' ')); if (q.get('key')) store('serverToken', q.get('key'));
       history.replaceState(null, '', location.pathname + location.search);
     }
+    if (hosted) {
+      document.documentElement.classList.add('hosted'); store('serverUrl', location.origin);
+      if (q.get('key')) { store('serverToken', q.get('key')); history.replaceState(null, '', location.pathname + location.search); }
+    }
     window.TasmiRemote = {
-      connect, connected: () => ready,
+      hosted, connect, connected: () => ready,
       forget() { ready = false; base = key = ''; api.setLive(false); delete window.TasmiMac; document.documentElement.classList.remove('mac', 'remote'); },
     };
     if (window.isSecureContext && store('serverUrl')) window.__macTried = connect(store('serverUrl'), store('serverToken')).then(r => (window.__macSaid = r));
