@@ -1,0 +1,70 @@
+# The iPhone test app (ios/): made ready as on Hamza's Mac, its code run on a few real clips, built for the iPhone (unsigned),
+# and started in the simulator. Nothing is published.
+name: iPhone test app
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['ios/**', 'server/phonemes.py', '.github/workflows/iphone-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: The app builds for an iPhone (without the model)
+        run: |
+          xcodebuild -version; swift --version
+          xcodebuild -project ios/TasmiPhoneTest.xcodeproj -target TasmiPhoneTest -sdk iphoneos -quiet CODE_SIGNING_ALLOWED=NO SYMROOT="$RUNNER_TEMP/dev" build
+          find "$RUNNER_TEMP/dev" -name '*.app' -exec ls -la {} \;
+      - name: The models (cached)
+        id: model
+        uses: actions/cache/restore@v4
+        with:
+          path: ios/TasmiPhoneTest/Data
+          key: iphone-model-${{ hashFiles('ios/prepare.py', 'server/phonemes.py') }}
+      - name: Make the models
+        if: steps.model.outputs.cache-hit != 'true'
+        run: |
+          df -h /; pip install -q torch transformers numpy coremltools
+          python -I ios/prepare.py server site ios/TasmiPhoneTest/Data
+          rm -rf ~/.cache/huggingface ~/.cache/tasmi; df -h /
+      - uses: actions/cache/save@v4
+        if: steps.model.outputs.cache-hit != 'true'
+        with:
+          path: ios/TasmiPhoneTest/Data
+          key: ${{ steps.model.outputs.cache-primary-key }}
+      - name: The test's own code on real clips
+        run: |
+          D="$RUNNER_TEMP/data"; mkdir -p "$D"; cp ios/TasmiPhoneTest/Data/*.{json,js,bin} ios/TasmiPhoneTest/*.{json,js} "$D/"
+          cp site/recite.js "$D/"; cp site/words/67.json "$D/words67.json"; cp site/phon/67.json "$D/phon67.json"
+          for m in Full Small; do xcrun coremlcompiler compile "ios/TasmiPhoneTest/Data/$m.mlpackage" "$D" >/dev/null; done
+          swiftc -O -g -o "$RUNNER_TEMP/check" ios/TasmiPhoneTest/{Model,Clips,Bench}.swift ios/check/main.swift
+          C="$RUNNER_TEMP/check"
+          run() {
+            "$C" "$@" && return
+            echo "--- where it crashed"; lldb -b -o run -k bt -k quit -- "$C" "$@" 2>&1 | tail -40
+            echo "--- with the memory checked"; swiftc -g -sanitize=address -o "$C-a" ios/TasmiPhoneTest/{Model,Clips,Bench}.swift ios/check/main.swift; "$C-a" "$@" 2>&1 | tail -70
+            exit 1
+          }
+          run "$D" Small cpu 3
+          run "$D" Full cpu 3
+      - name: The app in the simulator
+        run: |
+          xcodebuild -project ios/TasmiPhoneTest.xcodeproj -target TasmiPhoneTest -sdk iphonesimulator -arch arm64 -quiet CODE_SIGNING_ALLOWED=NO SYMROOT="$RUNNER_TEMP/sim" build
+          APP="$(find "$RUNNER_TEMP/sim" -name '*.app' | head -1)"; du -sh "$APP"; ls "$APP"
+          ID="$(xcrun simctl list devices available | grep -E 'iPhone 17 Pro Max|iPhone 17 Pro|iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')"
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b >/dev/null; xcrun simctl install "$ID" "$APP"
+          xcrun simctl launch --console-pty "$ID" ai.tasmi.phonetest -quick > "$RUNNER_TEMP/app.log" 2>&1 &
+          for i in $(seq 60); do sleep 10; [ "$i" = 2 ] && xcrun simctl io "$ID" screenshot "$RUNNER_TEMP/running.png"; if grep -q '^END' "$RUNNER_TEMP/app.log"; then break; fi; done
+          sleep 2; xcrun simctl io "$ID" screenshot "$RUNNER_TEMP/done.png"; cat "$RUNNER_TEMP/app.log" | tail -40; grep -q '^END' "$RUNNER_TEMP/app.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screens, path: '${{ runner.temp }}/*.png', if-no-files-found: ignore }
