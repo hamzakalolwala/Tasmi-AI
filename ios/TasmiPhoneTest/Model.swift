@@ -86,7 +86,9 @@ final class Listener {
         input = try MLMultiArray(shape: [1, NSNumber(value: features.make(noise).frames), 160], dataType: .float32)
     }
 
-    func check(_ audio: ArraySlice<Float>) throws -> Heard {
+    func check(_ audio: ArraySlice<Float>) throws -> Heard { try autoreleasepool { try answer(audio) } }
+
+    private func answer(_ audio: ArraySlice<Float>) throws -> Heard {
         let size = noise.count, x = Array(audio.suffix(size))
         let (v, _) = features.make(Array(noise[0..<(size - x.count)]) + x)
         _ = v.withUnsafeBytes { memcpy(input.dataPointer, $0.baseAddress!, $0.count) }
@@ -95,8 +97,10 @@ final class Listener {
         let T = lp.shape[1].intValue, K = lp.shape[2].intValue, st = lp.strides.map { $0.intValue }
         var p = [Float](repeating: 0, count: T * K)
         if lp.dataType == .float32 {
-            let b = lp.dataPointer.assumingMemoryBound(to: Float.self)
-            for t in 0..<T { for k in 0..<K { p[t * K + k] = b[t * st[1] + k * st[2]] } }
+            withExtendedLifetime((out, lp)) {                 // (the memory is Core ML's: it must not take it back while it is read)
+                let b = lp.dataPointer.assumingMemoryBound(to: Float.self)
+                for t in 0..<T { for k in 0..<K { p[t * K + k] = b[t * st[1] + k * st[2]] } }
+            }
         } else {
             for t in 0..<T { for k in 0..<K { p[t * K + k] = lp[[0, t as NSNumber, k as NSNumber]].floatValue } }
         }

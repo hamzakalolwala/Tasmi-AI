@@ -47,7 +47,13 @@ jobs:
           cp site/recite.js "$D/"; cp site/words/67.json "$D/words67.json"; cp site/phon/67.json "$D/phon67.json"
           for m in Full Small; do xcrun coremlcompiler compile "ios/TasmiPhoneTest/Data/$m.mlpackage" "$D" >/dev/null; done
           swiftc -O -g -o "$RUNNER_TEMP/check" ios/TasmiPhoneTest/{Model,Clips,Bench}.swift ios/check/main.swift
-          C="$RUNNER_TEMP/check"; run() { "$C" "$@" || { lldb -b -o run -o bt -- "$C" "$@" 2>&1 | tail -60; exit 1; }; }
+          C="$RUNNER_TEMP/check"
+          run() {
+            "$C" "$@" && return
+            echo "--- where it crashed"; lldb -b -o run -k bt -k quit -- "$C" "$@" 2>&1 | tail -40
+            echo "--- with the memory checked"; swiftc -g -sanitize=address -o "$C-a" ios/TasmiPhoneTest/{Model,Clips,Bench}.swift ios/check/main.swift; "$C-a" "$@" 2>&1 | tail -70
+            exit 1
+          }
           run "$D" Small cpu 3
           run "$D" Full cpu 3
       - name: The app in the simulator
