@@ -295,5 +295,8 @@ visitors over from 127.0.0.1, which the home door trusts. Every request there ne
 One check at a time still: probably 2–3 reciters at once, not measured. Tailscale's free plan is for non-commercial use (he plans to charge students). test/host.test.js.
 The app test "during a tasmi the page never leaves its part" can fail when the computer is overloaded (the tracker uses the real clock); it passes at 20–300 ms a window.
 
+IPHONE TEST APP (ios/, see ios/README.md; Hamza: "what if we use in phone NPU hardware", "make the small test app for my iphone 17 pro max", "what if we don't compress" → both): measures the Mac's sounds model on the iPhone's Neural
+Engine, GPU and CPU (ms per check, mistakes caught with recite.js in JavaScriptCore). Not Tasmi for iPhone. `ios/iphone-test.sh` prepares it on his Mac and opens Xcode; he pastes the results back.
+
 ## Deploy
 Copy `site/` to the root of the `gh-pages` branch (delete files no longer in `site/`) and push; Pages rebuilds in ~1 min.

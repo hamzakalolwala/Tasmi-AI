@@ -10,7 +10,10 @@ struct Row: Codable, Identifiable { let id: String, name: String, ms: Int, text:
     struct Part: Hashable { let model: String, chip: Listener.Chip; var id: String { model + "/" + chip.rawValue }; var name: String { Result(model: model, chip: chip.rawValue).name } }
     /// the Neural Engine with the mistakes, the other chips for their speed
     static let parts: [Part] = [.init(model: "Full", chip: .neural), .init(model: "Small", chip: .neural), .init(model: "Full", chip: .gpu), .init(model: "Small", chip: .gpu), .init(model: "Small", chip: .cpu)]
-    @Published var rows = [Row](), said = "", running = false, problem = ""
+    @Published var rows = [Row]()
+    @Published var said = ""
+    @Published var running = false
+    @Published var problem = ""
     private let store = UserDefaults.standard
     private var task: Task<Void, Never>?
 

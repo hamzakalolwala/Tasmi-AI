@@ -89,7 +89,7 @@ final class Listener {
     func check(_ audio: ArraySlice<Float>) throws -> Heard {
         let size = noise.count, x = Array(audio.suffix(size))
         let (v, _) = features.make(Array(noise[0..<(size - x.count)]) + x)
-        v.withUnsafeBytes { memcpy(input.dataPointer, $0.baseAddress!, $0.count) }
+        _ = v.withUnsafeBytes { memcpy(input.dataPointer, $0.baseAddress!, $0.count) }
         let out = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: ["f": input]))
         guard let lp = out.featureValue(for: "lp")?.multiArrayValue else { throw TestError.missing("the model's answer") }
         let T = lp.shape[1].intValue, K = lp.shape[2].intValue, st = lp.strides.map { $0.intValue }
