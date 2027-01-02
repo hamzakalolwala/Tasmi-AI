@@ -39,11 +39,11 @@ final class Features {
         let n = 1 + (x.count - 400) / 160
         var fr = [Float](repeating: 0, count: n * 400), sp = [Float](repeating: 0, count: n * 514)
         for i in 0..<n { for j in 0..<400 { fr[i * 400 + j] = x[i * 160 + j] } }
-        vDSP_mmul(fr, 1, m, 1, &sp, 1, vDSP_Length(n), 400, 514)
+        vDSP_mmul(fr, 1, m, 1, &sp, 1, vDSP_Length(n), 514, 400)                 // (rows, columns, the inner size)
         var pw = [Float](repeating: 0, count: n * 257)
         for i in 0..<n { for k in 0..<257 { let a = sp[i * 514 + k], b = sp[i * 514 + 257 + k]; pw[i * 257 + k] = a * a + b * b } }
         var f = [Float](repeating: 0, count: n * 80)
-        vDSP_mmul(pw, 1, mel, 1, &f, 1, vDSP_Length(n), 257, 80)
+        vDSP_mmul(pw, 1, mel, 1, &f, 1, vDSP_Length(n), 80, 257)
         for i in f.indices { f[i] = logf(max(f[i], 1.192092955078125e-07)) }
         // each band: its mean off, by its spread (not smaller than the median band's)
         var mean = [Double](repeating: 0, count: 80), vr = mean
