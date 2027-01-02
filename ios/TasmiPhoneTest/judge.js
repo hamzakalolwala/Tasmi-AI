@@ -1,4 +1,11 @@
 // What the app does with every check, as on the website: the tracker of recite.js follows the words of al-Mulk.
+// (a browser's function that an app doesn't have)
+var B64 = {}; 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'.split('').forEach(function (c, i) { B64[c] = i; });
+if (typeof atob === 'undefined') this.atob = function (s) {
+  var out = '', n = 0, bits = 0;
+  for (var i = 0; i < s.length && s[i] !== '='; i++) { n = (n << 6 | B64[s[i]]) & 0xffffff; bits += 6; if (bits >= 8) { bits -= 8; out += String.fromCharCode(n >> bits & 255); } }
+  return out;
+};
 var W = JSON.parse(WORDS), PH = JSON.parse(PHON), S = W.map(function (a, i) { return { d: a.d, i: a.i, sn: 67, an: i + 1 }; }), P = [];
 S.forEach(function (a, ai) { a.d.forEach(function (_, k) { P.push([ai, k]); }); });
 var T = Recite.tokens(S, P), U = Recite.phUnits(S, P, function (s, an) { return PH[an - 1]; }), qt, pos, wi;

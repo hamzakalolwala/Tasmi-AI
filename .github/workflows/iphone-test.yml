@@ -46,9 +46,10 @@ jobs:
           D="$RUNNER_TEMP/data"; mkdir -p "$D"; cp ios/TasmiPhoneTest/Data/*.{json,js,bin} ios/TasmiPhoneTest/*.{json,js} "$D/"
           cp site/recite.js "$D/"; cp site/words/67.json "$D/words67.json"; cp site/phon/67.json "$D/phon67.json"
           for m in Full Small; do xcrun coremlcompiler compile "ios/TasmiPhoneTest/Data/$m.mlpackage" "$D" >/dev/null; done
-          swiftc -O -o "$RUNNER_TEMP/check" ios/TasmiPhoneTest/{Model,Clips,Bench}.swift ios/check/main.swift
-          "$RUNNER_TEMP/check" "$D" Small cpu 3
-          "$RUNNER_TEMP/check" "$D" Full cpu 3
+          swiftc -O -g -o "$RUNNER_TEMP/check" ios/TasmiPhoneTest/{Model,Clips,Bench}.swift ios/check/main.swift
+          C="$RUNNER_TEMP/check"; run() { "$C" "$@" || { lldb -b -o run -o bt -- "$C" "$@" 2>&1 | tail -60; exit 1; }; }
+          run "$D" Small cpu 3
+          run "$D" Full cpu 3
       - name: The app in the simulator
         run: |
           xcodebuild -project ios/TasmiPhoneTest.xcodeproj -target TasmiPhoneTest -sdk iphonesimulator -arch arm64 -quiet CODE_SIGNING_ALLOWED=NO SYMROOT="$RUNNER_TEMP/sim" build

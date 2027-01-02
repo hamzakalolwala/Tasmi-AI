@@ -11,9 +11,6 @@ final class Judge {
         let read = { (n: String, e: String) in try String(contentsOf: files.url(n, e), encoding: .utf8) }
         js.setObject(try read("words67", "json"), forKeyedSubscript: "WORDS" as NSString)
         js.setObject(try read("phon67", "json"), forKeyedSubscript: "PHON" as NSString)
-        // (a browser's function that an app doesn't have)
-        let atob: @convention(block) (String) -> String = { String(data: Data(base64Encoded: $0) ?? Data(), encoding: .isoLatin1) ?? "" }
-        js.setObject(atob, forKeyedSubscript: "atob" as NSString)
         js.evaluateScript("var window = this, self = this;" + (try read("recite", "js")))
         js.evaluateScript(try read("judge", "js"))
         if let b = bad { throw TestError.script(b) }
