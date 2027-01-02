@@ -114,6 +114,8 @@ def _convert(name, window, path):
     import torch
     import coremltools as ct
     from transformers import Wav2Vec2BertForCTC
+    try: from torch.jit import trace
+    except ImportError: from torch.jit._trace import trace        # (PyTorch 2.16 took the public name away)
     model = Wav2Vec2BertForCTC.from_pretrained(name, token=False).float().eval()
 
     class Logits(torch.nn.Module):
@@ -125,7 +127,7 @@ def _convert(name, window, path):
 
     f0 = features((np.random.default_rng(0).standard_normal(int(SR * window)) * 0.05).astype(np.float32))
     with torch.no_grad():
-        traced = torch.jit.trace(Logits(model).eval(), f0, check_trace=False)
+        traced = trace(Logits(model).eval(), f0, check_trace=False)
     ml = ct.convert(traced, inputs=[ct.TensorType(name='f', shape=tuple(f0.shape), dtype=np.float32)],
                     outputs=[ct.TensorType(name='lp')], compute_precision=ct.precision.FLOAT16,
                     minimum_deployment_target=ct.target.macOS13, convert_to='mlprogram')
