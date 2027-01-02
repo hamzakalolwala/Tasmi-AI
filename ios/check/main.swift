@@ -9,10 +9,4 @@ var sounds = [String: [Float]]()
 for c in clips where sounds[c.src] == nil { sounds[c.src] = try await Audio.recitation(c.url, name: c.src) }
 let r = await Bench.run(files, model: a[2], chip: chip, clips: clips, sounds: sounds, checks: 5, judge: true) { s in FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }
 print(r.text)
-// the features against the ones the model was trained with (ios/check/features.py)
-if a.count > 5 {
-    let x = (0..<96000).map { i in Float(sin(Double(i) * 0.05) * 0.3 + sin(Double(i * i) * 1e-6) * 0.2) }
-    let f = try Features(files).make(x)
-    f.values.withUnsafeBytes { try! Data($0).write(to: URL(fileURLWithPath: a[5])) }
-}
 exit(r.failed.isEmpty ? 0 : 1)

@@ -26,7 +26,7 @@ jobs:
           find "$RUNNER_TEMP/dev" -name '*.app' -exec ls -la {} \;
       - name: The models (cached)
         id: model
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ios/TasmiPhoneTest/Data
           key: iphone-model-${{ hashFiles('ios/prepare.py', 'server/phonemes.py') }}
@@ -36,6 +36,11 @@ jobs:
           df -h /; pip install -q torch transformers numpy coremltools
           python -I ios/prepare.py server site ios/TasmiPhoneTest/Data
           rm -rf ~/.cache/huggingface ~/.cache/tasmi; df -h /
+      - uses: actions/cache/save@v4
+        if: steps.model.outputs.cache-hit != 'true'
+        with:
+          path: ios/TasmiPhoneTest/Data
+          key: ${{ steps.model.outputs.cache-primary-key }}
       - name: The test's own code on real clips
         run: |
           D="$RUNNER_TEMP/data"; mkdir -p "$D"; cp ios/TasmiPhoneTest/Data/*.{json,js,bin} ios/TasmiPhoneTest/*.{json,js} "$D/"

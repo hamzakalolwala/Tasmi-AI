@@ -2,7 +2,7 @@
 
 Answers one question: can an iPhone run the Mac mini's Quran model **by itself**, fast enough and as exactly? It is not Tasmi for iPhone.
 
-It opens the sounds model (the same Core ML file as the Mac's server) in full (~1.2 GB) and compressed (~0.6 GB), on the Neural Engine, the
+It opens the sounds model (the same Core ML file as the Mac's server) in full (1.5 GB) and compressed (0.75 GB), on the Neural Engine, the
 graphics chip and the processor, and shows for each:
 - how long one check of 6 s of recitation takes (the Mac mini M1: 270 ms; 300 ms keeps up with a check every 0.3 s, 500 ms is good enough),
 - which chip Core ML planned the work for, and the phone's heat,
